@@ -6,7 +6,7 @@
 // (it already contains its own <script>), so the bar is decided before the first paint
 // and the page content below it never jumps.
 
-const APP_URL = 'https://files.tomasekvalla.cz/nativefs';
+const APP_URL = require('./publicUrls').pageUrl('/nativefs');
 
 function css() {
     return `

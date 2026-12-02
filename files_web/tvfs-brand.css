@@ -2,7 +2,7 @@
    Loaded by every generated page (encrypted/vault/protected/pair/dashboard)
    so they actually look like part of the same product instead of a
    generic dark-mode template. */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+@import url('/vendor/fonts/fonts.css');
 
 :root {
     --bg-color: #03070a;

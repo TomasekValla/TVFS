@@ -53,8 +53,10 @@ function maxFileBytes(tier) {
     return tier === 0 ? HOST_MAX_FILE_BYTES : MAX_FILE_BYTES;
 }
 
-// Longest retention in minutes for this upload, or 0 when it must be refused
-function maxExpiryMinutes(tier, sizeBytes, available = availableBytes(), now = Date.now()) {
+// Longest retention in minutes for this upload, or 0 when it must be refused. alreadyStored = what
+// this uploader keeps on the server already: it counts in the space rule, so splitting one big file
+// into many small ones does not get around "bigger means shorter".
+function maxExpiryMinutes(tier, sizeBytes, available = availableBytes(), now = Date.now(), alreadyStored = 0) {
     const size = Math.max(0, Number(sizeBytes) || 0);
     if (size > maxFileBytes(tier)) return 0;
     if (available !== null && size > available) return 0;
@@ -64,7 +66,7 @@ function maxExpiryMinutes(tier, sizeBytes, available = availableBytes(), now = D
     const step = SIZE_STEPS.find(s => size <= s.upTo);
     let max = step ? step.max[tier] : 0;
     if (available !== null && available > 0) {
-        const share = size / available;
+        const share = (size + Math.max(0, Number(alreadyStored) || 0)) / available;
         const space = SPACE_STEPS.find(s => share <= s.upTo);
         const byShare = space ? Math.max(DAY_MIN, Math.floor(TIER_MAX_MIN[tier] * space.factor)) : DAY_MIN;
         max = Math.min(max, byShare);
@@ -73,8 +75,8 @@ function maxExpiryMinutes(tier, sizeBytes, available = availableBytes(), now = D
 }
 
 // The expiry actually used: the requested option, lowered to the longest allowed one
-function effectiveExpiryMinutes(tier, sizeBytes, requested, available) {
-    const allowed = maxExpiryMinutes(tier, sizeBytes, available);
+function effectiveExpiryMinutes(tier, sizeBytes, requested, available, alreadyStored = 0) {
+    const allowed = maxExpiryMinutes(tier, sizeBytes, available === undefined ? availableBytes() : available, Date.now(), alreadyStored);
     if (allowed <= 0) return 0;
     const req = EXPIRY_OPTIONS.includes(parseInt(requested, 10)) ? parseInt(requested, 10) : DEFAULT_EXPIRY_MIN;
     if (req <= allowed) return req;
@@ -84,7 +86,7 @@ function effectiveExpiryMinutes(tier, sizeBytes, requested, available) {
 }
 
 // Rules for the clients (the expiry picker computes the same caps from these)
-function clientConfig(tier) {
+function clientConfig(tier, alreadyStored = 0) {
     return {
         tier,
         expiryOptions: EXPIRY_OPTIONS,
@@ -97,6 +99,7 @@ function clientConfig(tier) {
         maxBatchBytes: MAX_FILE_BYTES,
         hostTotalBytes: tier === 0 ? HOST_TOTAL_BYTES : null,
         availableBytes: availableBytes(),
+        storedBytes: alreadyStored, // counts in the space rule (see maxExpiryMinutes)
     };
 }
 

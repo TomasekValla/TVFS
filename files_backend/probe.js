@@ -5,11 +5,12 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const mediaQueue = require('./mediaQueue');
+const textStats = require('./textStats');
 const paths = require('./paths');
 const uploadRouter = require('./upload');
 const router = express.Router();
 
-const PUBLIC_HOSTS = new Set(['files.tomasekvalla.cz', 'tvfs.tomasekvalla.cz', 'usercontent.tvfs.tomasekvalla.cz']);
+const PUBLIC_HOSTS = new Set(require('./publicUrls').HOSTS);
 const MAX_PARALLEL = 2;
 const PER_USER_PER_MIN = 30;
 let running = 0;
@@ -47,6 +48,14 @@ router.post('/probe', (req, res) => {
     const url = req.body && req.body.url;
     const file = localFileFor(url);
     if (!file) return res.status(400).json({ error: 'Only links to files stored on TVFS can be checked.' });
+
+    // text and Markdown: counts instead of ffprobe (which has nothing to say about them)
+    const ts = textStats.forFile(file, file);
+    if (ts) {
+        const kind = ts.kind === 'Markdown' ? 'Markdown document' : 'Plain text';
+        return res.json({ format: { filename: path.basename(file), format_name: ts.kind, format_long_name: kind, size: ts.size, nb_streams: 0 },
+            streams: [], text: ts, raw: { text: ts } });
+    }
     if (running >= MAX_PARALLEL) {
         res.set('Retry-After', 5);
         return res.status(503).json({ error: 'Busy with other checks, try again in a moment' });

@@ -32,6 +32,15 @@ self.addEventListener('fetch', function(event) {
 });
 
 async function handleShareTarget(request) {
+    // A share from the phone's share sheet comes without a referrer; a form on another website
+    // that posts here has one. Files from a foreign page are not queued. (A service worker cannot
+    // see the Origin header; the page also says clearly where queued files came from.)
+    var ref = request.referrer;
+    if (ref && ref !== 'about:client') {
+        var refOrigin = null;
+        try { refOrigin = new URL(ref).origin; } catch (e) {}
+        if (refOrigin !== self.location.origin) return Response.redirect('/upload.html', 303);
+    }
     try {
         var formData = await request.formData();
 

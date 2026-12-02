@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TVFS Admin</title>
+<link rel="stylesheet" href="/tvfs-brand.css">
+<style>
+    body { margin: 0; min-height: 100vh; background: var(--bg-color); background-image: var(--bg-gradient); color: var(--text-main);
+        font: 15px/1.5 Inter, system-ui, sans-serif; padding: 24px 16px 60px; box-sizing: border-box; }
+    main { max-width: 1100px; margin: 0 auto; display: grid; gap: 18px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .top a { color: var(--accent-secondary); text-decoration: none; font-weight: 600; }
+    .card { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 18px; padding: 18px 20px; box-shadow: var(--shadow-xl); }
+    .card h2 { margin: 0 0 12px; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary); }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .tile { background: var(--input-bg); border-radius: 12px; padding: 10px 12px; }
+    .tile b { display: block; font-size: 1.15rem; }
+    .tile span { color: var(--text-secondary); font-size: 0.78rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+    th { color: var(--text-secondary); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    td.name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    td a { color: var(--accent-primary); text-decoration: none; }
+    .wrap { overflow-x: auto; }
+    button { background: var(--input-bg); color: var(--text-main); border: 1px solid var(--glass-border); border-radius: 9px;
+        padding: 5px 10px; font: inherit; font-size: 0.8rem; cursor: pointer; }
+    button:hover { border-color: var(--accent-primary); }
+    button:focus-visible { outline: 2px solid var(--accent-secondary); outline-offset: 2px; }
+    button.danger:hover { border-color: var(--status-bad); color: var(--status-bad); }
+    button:disabled, button:disabled:hover { opacity: 0.4; cursor: default; border-color: var(--glass-border); color: var(--text-main); }
+    .off { color: var(--status-bad); font-weight: 600; }
+    .msg { color: var(--text-secondary); }
+    .bad { color: var(--status-bad); }
+    td.actions { white-space: nowrap; }
+    td.actions button + button { margin-left: 6px; }
+    /* Phones: every table row becomes a small card (title, label/value lines, big buttons) instead of a table
+       that scrolls sideways */
+    @media (max-width: 720px) {
+        body { padding: 16px 12px 40px; }
+        main { gap: 14px; }
+        .card { padding: 14px; border-radius: 14px; }
+        .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+        .tile b { font-size: 1rem; }
+        .wrap { overflow: visible; }
+        table, tbody, tr, td { display: block; width: 100%; box-sizing: border-box; }
+        thead { display: none; }
+        tr { background: var(--input-bg); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+        td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+        td::before { content: attr(data-label); color: var(--text-secondary); font-size: 0.72rem; font-weight: 600;
+            text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0; }
+        td.title { display: block; font-weight: 700; font-size: 0.95rem; max-width: none; white-space: normal;
+            overflow-wrap: anywhere; padding-bottom: 6px; }
+        td.title::before, td.actions::before { content: none; }
+        td.actions { justify-content: stretch; gap: 8px; padding-top: 8px; white-space: normal; }
+        td.actions button { flex: 1; padding: 9px 10px; font-size: 0.85rem; }
+        td.actions button + button { margin-left: 0; }
+    }
+</style>
+</head>
+<body>
+<main>
+    <div class="top"><h1>TVFS Admin</h1><a href="/upload.html">Back to TVFS</a></div>
+    <p class="msg" id="msg" role="status">Loading…</p>
+    <section class="card" id="overview" hidden><h2>Server</h2><div class="tiles" id="tiles"></div></section>
+    <section class="card" id="accounts" hidden><h2>Accounts</h2><div class="wrap"><table>
+        <thead><tr><th>Account</th><th>Tier</th><th>Files</th><th>Size</th><th>Last login</th><th>Status</th><th></th></tr></thead>
+        <tbody id="userRows"></tbody></table></div></section>
+    <section class="card" id="uploads" hidden><h2>Latest uploads</h2><div class="wrap"><table>
+        <thead><tr><th>File</th><th>By</th><th>Size</th><th>Uploaded</th><th>Expires</th><th></th></tr></thead>
+        <tbody id="fileRows"></tbody></table></div></section>
+</main>
+<script>
+(function () {
+    'use strict';
+    // Every value is put in with textContent: names come from uploads and must never become HTML
+    function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = String(text); if (cls) e.className = cls; return e; }
+    function bytes(b) { if (b === null || b === undefined) return '?'; var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (Math.round(b * 10) / 10) + ' ' + u[i]; }
+    function when(t) { return t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'; }
+    var msg = document.getElementById('msg');
+
+    function api(path, body) {
+        return fetch(path, body ? { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'include', cache: 'no-store' })
+            .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('Error ' + r.status)); return d; }); });
+    }
+
+    function tile(value, label, cls) { var t = el('div', null, 'tile'); var b = el('b', value); if (cls) b.className = cls; t.appendChild(b); t.appendChild(el('span', label)); return t; }
+
+    function render(d) {
+        msg.textContent = 'Updated ' + new Date().toLocaleTimeString('en-GB') + '.';
+        msg.className = 'msg'; // a failed earlier load left it red
+        var tiles = document.getElementById('tiles'); tiles.textContent = '';
+        tiles.appendChild(tile(bytes(d.disk.availableBytes), 'available for uploads', d.disk.availableBytes === 0 ? 'bad' : ''));
+        tiles.appendChild(tile(bytes(d.disk.freeBytes), 'free on disk (' + bytes(d.disk.reserveBytes) + ' reserve)'));
+        tiles.appendChild(tile(d.last24h.uploads + ' / ' + bytes(d.last24h.uploadedBytes), 'uploads in 24 h'));
+        tiles.appendChild(tile(d.last24h.failedLogins, 'failed logins in 24 h', d.last24h.failedLogins > 20 ? 'bad' : ''));
+        tiles.appendChild(tile(d.last24h.failedUploads, 'failed uploads in 24 h', d.last24h.failedUploads ? 'bad' : ''));
+        tiles.appendChild(tile(d.host.files + ' / ' + bytes(d.host.bytes), 'host (tier 0) files now'));
+        tiles.appendChild(tile(d.media.running + ' + ' + d.media.waiting, 'media jobs running + waiting'));
+        tiles.appendChild(tile(bytes(d.stats.downloadedBytes || 0), 'sent in total (about)'));
+        document.getElementById('overview').hidden = false;
+
+        var ub = document.getElementById('userRows'); ub.textContent = '';
+        d.users.forEach(function (u) {
+            var tr = el('tr');
+            tr.appendChild(el('td', u.codename, 'title'));
+            tr.appendChild(el('td', u.tier));
+            tr.appendChild(el('td', u.files));
+            tr.appendChild(el('td', bytes(u.bytes)));
+            tr.appendChild(el('td', when(u.lastLogin)));
+            tr.appendChild(el('td', u.disabled ? 'Disabled' : 'Active', u.disabled ? 'off' : ''));
+            var td = el('td', null, 'actions');
+            var toggle = el('button', u.disabled ? 'Enable' : 'Disable', u.disabled ? '' : 'danger');
+            toggle.addEventListener('click', function () {
+                if (!u.disabled && !confirm('Disable ' + u.codename + '? They are logged out everywhere and cannot log in until enabled again.')) return;
+                api('/api/admin/user/' + encodeURIComponent(u.codename), { disabled: !u.disabled }).then(load, fail);
+            });
+            var wipe = el('button', 'Delete files', 'danger');
+            wipe.disabled = !u.files;
+            wipe.addEventListener('click', function () {
+                if (!confirm('Delete all ' + u.files + ' files of ' + u.codename + ' now? This cannot be undone.')) return;
+                api('/api/admin/user/' + encodeURIComponent(u.codename), { deleteFiles: true }).then(load, fail);
+            });
+            td.appendChild(toggle); td.appendChild(wipe); tr.appendChild(td);
+            ub.appendChild(tr);
+        });
+        document.getElementById('accounts').hidden = false;
+
+        var fb = document.getElementById('fileRows'); fb.textContent = '';
+        d.recent.forEach(function (f) {
+            var tr = el('tr');
+            var name = el('td', null, 'name title'); var a = el('a', f.name || '(no name)'); a.href = f.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = f.name || '';
+            name.appendChild(a); tr.appendChild(name);
+            tr.appendChild(el('td', f.owner || '—'));
+            tr.appendChild(el('td', bytes(f.size)));
+            tr.appendChild(el('td', when(f.uploadedAt)));
+            tr.appendChild(el('td', when(f.expiresAt)));
+            var td = el('td', null, 'actions'); var del = el('button', 'Take down', 'danger');
+            del.addEventListener('click', function () {
+                if (!confirm('Remove "' + (f.name || 'this file') + '" now? The link will simply not exist any more.')) return;
+                api('/api/admin/file/' + encodeURIComponent(f.id) + '/delete', {}).then(load, fail);
+            });
+            td.appendChild(del); tr.appendChild(td);
+            fb.appendChild(tr);
+        });
+        document.getElementById('uploads').hidden = false;
+        labelCells();
+    }
+
+    // the column name on every cell: phones show it in front of the value (td::before)
+    function labelCells() {
+        document.querySelectorAll('table').forEach(function (t) {
+            var names = Array.prototype.map.call(t.querySelectorAll('thead th'), function (th) { return th.textContent; });
+            t.querySelectorAll('tbody tr').forEach(function (tr) {
+                Array.prototype.forEach.call(tr.children, function (td, i) { td.setAttribute('data-label', names[i] || ''); });
+            });
+        });
+    }
+
+    function fail(e) { msg.textContent = e.message === 'Admins only' ? 'This page is for the TVFS admin. Log in on the upload page first.' : ('Could not load: ' + e.message); msg.className = 'msg bad'; }
+    function load() { if (!document.hidden) api('/api/admin/overview').then(render, fail); }
+    load();
+    setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>

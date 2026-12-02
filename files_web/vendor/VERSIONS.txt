@@ -1,0 +1,11 @@
+Third-party files served by TVFS itself (no CDN at runtime).
+
+chart.umd.js        Chart.js 4.4.4 (MIT), npm dist/chart.umd.js
+                    sha256 fed6a739f8d0f0687174de6cd14745fc0fc7809144ab113d22908a26bf0d7fea
+                    (identical from jsDelivr and unpkg, 2026-11-16)
+
+fonts/              Google Fonts, SIL Open Font License 1.1, variable weights, latin + latin-ext subsets only:
+                    Inter 400-900, Inter Tight 600-900, Archivo Black, Space Grotesk 500-700, Syne 700-800,
+                    JetBrains Mono 400-600. fonts.css is the Google stylesheet with local file names.
+                    To update: fetch fonts.googleapis.com/css2 for the same families with a current browser
+                    user agent, keep the latin and latin-ext blocks, download the woff2 files.

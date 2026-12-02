@@ -7,7 +7,7 @@ const { analyzeAudio } = require('./bpmAnalyzer');
 const safeFs = require('./safeFs');
 const appOffer = require('./appOffer');
 
-const FONTS_CSS_URL = 'https://files.tomasekvalla.cz/fonts/fonts.css';
+const FONTS_CSS_URL = require('./publicUrls').pageUrl('/fonts/fonts.css');
 
 // ─── BPM → font ladder ──────────────────────────────────────────────────────
 // 10 fonts, oldest/most-classical feel → newest/most-futuristic feel.
@@ -95,6 +95,7 @@ function client() {
             css: inlineSafe(readClient('player.css')),
             js: inlineSafe(readClient('player.js')),
             worklets: inlineSafe(readClient('worklets.js')),
+            flac: inlineSafe(readClient('flac.js')),
         };
     }
     return clientCache;
@@ -338,6 +339,10 @@ function buildPlayerHtml({ audioUrl, originalName, meta, backUrl, share }) {
         audioUrl,
         bpm: meta.bpm || null,
         lufs: Number.isFinite(meta.lufs) ? meta.lufs : null,
+        // the export (FLAC) keeps the track's own sample rate and bit depth (lossy sources: 16-bit)
+        sampleRateHz: Number.isFinite(meta.sampleRateHz) ? meta.sampleRateHz : null,
+        bitDepth: Number.isFinite(meta.bitDepth) ? meta.bitDepth : null,
+        exportName: originalName.replace(/.[^./]+$/, ''),
         gated: !!share,
         icons: { play: ICONS.play, pause: ICONS.pause, volume: ICONS.volume, mute: ICONS.mute },
     };
@@ -395,6 +400,7 @@ ${share ? '' : appOffer.html({ audio: true })}
 
     <div class="meta">${escapeHtml(metaBits)}</div>
     <button class="norm-chip hidden" id="btnNorm"></button>
+    <button class="export-link" id="btnExport" title="Save this track with the current sound settings (EQ, effects, tempo, pitch, width ...) as a lossless FLAC file, in the track's own quality. Everything is processed here on your device.">Export with these settings (FLAC)</button>
   </section>
 
   <section class="glass rack" id="rack" aria-label="Sound controls">
@@ -432,6 +438,9 @@ ${share ? GATE_HTML : ''}
 
 <script type="text/plain" id="workletSrc">${CLIENT.worklets}</script>
 <script>window.TVFS_PLAYER = ${safeScriptJson(cfg)};</script>
+<script>
+${CLIENT.flac}
+</script>
 <script>
 ${CLIENT.js}
 </script>

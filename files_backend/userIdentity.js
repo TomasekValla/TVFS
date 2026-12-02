@@ -32,6 +32,7 @@ function timingSafeEqualStr(a, b) {
 // session that ends at the next midnight.
 
 const TIERS = [3, 2, 1];
+const flags = () => require('./accountFlags'); // loaded lazily (it uses the data folder)
 const HOST_USERNAME = 'host';
 const TIME_ZONE = 'Europe/Prague';
 
@@ -140,6 +141,7 @@ function currentUser(codename) {
     const users = getActiveUsers();
     for (const tier of TIERS) {
         const u = users[tier].find(x => x.username === codename);
+        if (u && flags().isDisabled(u.username)) return null; // disabled on the admin page
         if (u) return { tier, username: u.username, fingerprint: sha256('session-fp:' + u.userHash + ':' + u.passHash).slice(0, 32) };
     }
     return null;
@@ -159,7 +161,8 @@ function findUser(username, password) {
     for (const tier of TIERS) {
         for (const u of users[tier]) {
             if (timingSafeEqualStr(u.userHash, uHash)) {
-                return verifyPassword(password, u.passHash) ? { tier, username: u.username } : null;
+                if (!verifyPassword(password, u.passHash) || flags().isDisabled(u.username)) return null;
+                return { tier, username: u.username };
             }
         }
     }
@@ -174,4 +177,10 @@ function sanitizeUsername(username) {
     return String(username).replace(/[^\w\-]/g, '_');
 }
 
-module.exports = { findUser, currentUser, sanitizeUsername, sha256, hashPassword, verifyPassword, hostPasswordFor, nextPragueMidnight, pragueParts, HOST_USERNAME };
+// Codenames and tiers of all accounts in .env (for the admin page; no secrets)
+function listAccounts() {
+    const users = getActiveUsers();
+    return TIERS.flatMap(tier => users[tier].map(u => ({ codename: u.username, tier })));
+}
+
+module.exports = { listAccounts, findUser, currentUser, sanitizeUsername, sha256, hashPassword, verifyPassword, hostPasswordFor, nextPragueMidnight, pragueParts, HOST_USERNAME };

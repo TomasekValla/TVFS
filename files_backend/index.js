@@ -52,23 +52,27 @@ console.log(`[TWC] chat ${TWC_ENABLED ? 'enabled' : 'disabled (set TWC_ENABLED=1
 const app = express();
 app.set('trust proxy', 1);  // <-- taky přidej tady
 
-app.use(cors({
-    origin: ['https://tomasekvalla.cz', 'https://www.tomasekvalla.cz', 'https://files.tomasekvalla.cz'],
-    credentials: true
-}));
+// The main website may call only the side apps it embeds; TVFS itself (files, accounts) only its own page
+const { PAGE_ORIGINS } = require('./publicUrls'); // files. and tvfs. (old and new address of the TVFS page)
+const MAIN_SITE_ORIGINS = ['https://tomasekvalla.cz', 'https://www.tomasekvalla.cz'];
+const SIDE_APP_PATHS = /^\/api\/(battery|moneygame|spotify|simrail|speedtest)(\/|$)/;
+app.use(cors((req, cb) => cb(null, {
+    origin: SIDE_APP_PATHS.test(req.path) ? [...PAGE_ORIGINS, ...MAIN_SITE_ORIGINS] : PAGE_ORIGINS,
+    credentials: true,
+})));
 app.use(cookieParser());
 
 // TVFS routes that change something accept browser requests only from the TVFS page itself
 // (a foreign site could otherwise log a visitor into another account). The app and the CLI
 // send no Origin header. The main website's origins stay allowed for the side apps only.
-const TVFS_WRITE_PATHS = /^\/api\/(auth|verify-password|logout(-everywhere|-all)?|upload|file|batch|protected|user|settings|expired)(\/|$)/;
+const TVFS_WRITE_PATHS = /^\/api\/(auth|verify-password|logout(-everywhere|-all)?|upload|file|batch|protected|user|settings|expired|admin)(\/|$)/;
 app.use((req, res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || !TVFS_WRITE_PATHS.test(req.path)) return next();
     const origin = req.headers.origin;
     if (!origin) return next();
     let host = null;
     try { host = new URL(origin).host; } catch (e) {}
-    if (origin === 'https://files.tomasekvalla.cz' || (host && host === req.headers.host)) return next();
+    if (PAGE_ORIGINS.includes(origin) || (host && host === req.headers.host)) return next();
     return res.status(403).json({ error: 'Cross-site request refused' });
 });
 // The Users Only upload init has its own, larger body parsers (see protectedShare.js); all other routes keep the defaults

@@ -29,6 +29,7 @@
     a{color:var(--accent); text-decoration:none;}
     a:hover{text-decoration:underline;}
     .muted{color:var(--muted); font-size:0.9rem;}
+    ul{padding-left:20px;} li{margin:4px 0;}
     .back{display:inline-block; margin-bottom:24px; color:var(--muted); font-size:0.9rem;}
 </style>
 </head>
@@ -36,46 +37,83 @@
 <div class="wrap">
     <a class="back" href="/upload.html">&larr; Back to TVFS</a>
     <h1>Privacy &amp; Data Handling</h1>
-    <div class="sub">TomasekValla Filestream System (files.tomasekvalla.cz) — last updated 2026.</div>
+    <div class="sub">TomasekValla Filestream System (tvfs.tomasekvalla.cz, formerly files.tomasekvalla.cz) — last updated December 2026.</div>
 
-    <h2>What we collect</h2>
-    <p>To keep TVFS functional, stable, and secure, we automatically log certain metadata for every upload attempt — including ones that are started but never finished. This applies whether or not the upload succeeds.</p>
+    <div class="card">
+        <strong>The short version.</strong> TVFS keeps what it needs to run and to deal with abuse: a log of uploads, logins and
+        deletions with the IP address, kept for 4 months. Opening or playing a file is only counted as a number, never logged
+        with who did it. Nothing is sold, nothing is used for ads or profiling, and there are no trackers or analytics scripts.
+    </div>
+
+    <h2>What the server logs</h2>
+    <p>These events are written to the server log:</p>
+    <ul>
+        <li>uploads: started, finished, failed, abandoned, and deleted by you or removed by the administrator;</li>
+        <li>failed logins (TVFS accounts, the host login and TVFS Users Only links);</li>
+        <li>on TVFS Users Only links: every successful unlock and every download;</li>
+        <li>changes the administrator makes to accounts.</li>
+    </ul>
+    <p>Each entry contains:</p>
     <div class="card">
         <table>
-            <tr><th>Field</th><th>Why we collect it</th></tr>
-            <tr><td>IP address <span class="muted">(via <code>CF-Connecting-IP</code>)</span></td><td>Abuse prevention, security, legal compliance</td></tr>
-            <tr><td>Country <span class="muted">(via <code>CF-IPCountry</code>)</span></td><td>Basic geographic context, no dedicated GeoIP lookups needed</td></tr>
-            <tr><td>Cloudflare Ray ID</td><td>Lets us trace a specific request with Cloudflare support if needed</td></tr>
-            <tr><td>Referer</td><td>Where the upload request came from, if anywhere</td></tr>
-            <tr><td>Filename, file size, MIME type</td><td>Classification, storage routing, abuse review</td></tr>
-            <tr><td>Upload time &amp; expiration date</td><td>Operational — matches what's shown to you at upload time</td></tr>
-            <tr><td>Session token (hashed)</td><td>So you don't have to log in on every request</td></tr>
+            <tr><th>Field</th><th>Why</th></tr>
+            <tr><td>Time</td><td>When it happened</td></tr>
+            <tr><td>IP address (<code>CF-Connecting-IP</code>)</td><td>Abuse prevention, security, legal obligations</td></tr>
+            <tr><td>Country (<code>CF-IPCountry</code>)</td><td>Rough context, without any GeoIP lookup of our own</td></tr>
+            <tr><td>Cloudflare Ray ID</td><td>To trace one specific request with Cloudflare if needed</td></tr>
+            <tr><td>Referer</td><td>Which page the request came from, if any</td></tr>
+            <tr><td>File name, size, type, expiry, account name</td><td>For upload events: what was uploaded, by which account, and until when</td></tr>
+        </table>
+    </div>
+    <p>Passwords are never logged, and session tokens are stored only as a hash.</p>
+
+    <h2>What is only counted</h2>
+    <p>For your own uploads you can see how many times a file was opened or played, and Settings shows how much data went
+    through TVFS in total. These are plain numbers. To avoid counting the same visitor twice, the server remembers
+    "this IP already opened this file" in memory for one hour; it is never written to disk.</p>
+
+    <h2>How long it is kept</h2>
+    <div class="card">
+        <table>
+            <tr><th>Data</th><th>Kept for</th></tr>
+            <tr><td>Server log (above)</td><td>4 months, then deleted automatically</td></tr>
+            <tr><td>Uploaded files</td><td>Until they expire (at most 30 days, shorter for larger files or a fuller server), or until you delete them</td></tr>
+            <tr><td>"This file has expired" record of a link</td><td>As long as you choose in Settings (default 3 months). It holds the link and your account, not the file name</td></tr>
+            <tr><td>Upload history of your account (for the "Recently uploaded" list on all your devices)</td><td>31 days per entry</td></tr>
+            <tr><td>Your settings (only if you turn on Sync settings)</td><td>Until you change them or the account is removed</td></tr>
+            <tr><td>Time of the last login of each account</td><td>While the account exists</td></tr>
+            <tr><td>Login session</td><td>Until you log out, at most 1 year with "remember me"; the host login ends at midnight</td></tr>
         </table>
     </div>
 
-    <h2>How long we keep it</h2>
-    <p>This metadata is stored securely for <strong>4 months</strong>, after which it is automatically deleted. This applies equally to completed uploads, and to uploads that were started but abandoned or that failed midway.</p>
+    <h2>Cookies and browser storage</h2>
+    <p>TVFS sets two cookies after you log in: <code>__Host-tvfs_token</code> (your session; the naTiVeFS app uses the name
+    <code>tvfs_token</code>) and <code>tvfs_tier</code> (which features the page shows). They are only sent to the address you
+    logged in on (tvfs.tomasekvalla.cz, or files.tomasekvalla.cz for old links), never to tvfs-usercontent.tomasekvalla.cz,
+    where uploaded files are served. There are no advertising or tracking cookies.</p>
+    <p>Preferences (theme, layout, auto copy, voice note options, chunk size, ...) and the "Recently uploaded" list are kept in
+    your browser's local storage. They stay on your device, except the upload history of logged-in accounts and, if you turn
+    it on, the settings you sync.</p>
 
-    <h2>Who sees it</h2>
-    <p>The site administrator has direct access to all stored files and metadata for maintenance and moderation purposes, but does not intentionally inspect it unless there's reason to believe a violation has occurred. This data is <strong>never sold or shared with third parties</strong> for marketing or advertising purposes.</p>
-    <p>The site administrator is also the owner of the <strong>tomasekvalla.cz</strong> domain: <strong>Tomáš Valla</strong>, reachable at <a href="mailto:tomasek@tomasekvalla.cz">tomasek@tomasekvalla.cz</a> for any data-related questions or requests.</p>
-    <p>The company hosting the underlying server infrastructure could, in theory, also access this data, since it physically resides on hardware they operate. In practice, neither the site administrator nor the hosting provider has any motivation to inspect it — it isn't monetized, monitored for profiling, or used for anything beyond keeping TVFS running.</p>
-    <p>If law enforcement or legal authorities make a valid request, we will not hesitate to use and provide all stored metadata against the party responsible for illegal content. See the content policy on the upload page for details.</p>
+    <h2>Who can see it</h2>
+    <p>The administrator, who is also the owner of the tomasekvalla.cz domain, <strong>Tomáš Valla</strong>, has access to the
+    stored files and logs for maintenance and moderation. He does not look through them unless there is a reason to believe
+    something breaks the rules. Questions and requests about your data: <a href="mailto:tomasek@tomasekvalla.cz">tomasek@tomasekvalla.cz</a>.</p>
+    <p>The company that hosts the server could in theory reach the data, because it is on their hardware. If the police or a
+    court make a valid request about illegal content, the stored data will be handed over.</p>
 
     <h2>Legal basis</h2>
-    <p>We rely on <strong>legitimate interest</strong> (rather than consent) as the legal basis for collecting upload IPs and related request metadata — this is necessary to prevent abuse, investigate incidents, and comply with legal obligations for a publicly accessible file-sharing service. You may contact the site administrator with any data-related questions or requests.</p>
+    <p>The log is kept on the basis of legitimate interest (not consent): a public file-sharing service needs it to prevent
+    abuse, investigate incidents and meet legal obligations. Everything else (history sync, settings sync, statistics) only
+    serves features you use.</p>
 
-    <h2>Cloudflare</h2>
-    <p>We use Cloudflare in front of this service to ensure security and connectivity. Cloudflare automatically processes basic network metadata (such as your IP address) to protect the site from attacks, independently of the logging described above. You can read more in <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare's Privacy Policy</a>.</p>
-
-    <h2>Encrypted Sharing</h2>
-    <p>If you use the Encrypted Sharing feature, file contents are encrypted on your own device before upload — we never see the plaintext or your password/key. Files shared this way are always <strong>Private</strong>: the filename and file type are hidden too, and the landing page shows nothing but a password prompt until you verify, at which point your device decrypts everything locally and only then builds the matching player, reader, or download button.</p>
-    <p>Sharing more than one file at once uses what we call a "vault": each file gets its own random encryption key, and those keys are themselves stored in a small file encrypted with your one password. We only ever see how many files there are and their encrypted sizes — never names, types, or contents of any of them.</p>
-    <p>The upload metadata described above (size, timing, IP) is still logged the same way as any other upload — encryption protects the file's contents, not the fact that an upload happened. On top of that, if you turn on <strong>TVFS Users Only</strong> or <strong>Pairing</strong> for a shared file, we additionally log every login/pairing attempt against that link (successful or not), every time someone unlocks or downloads a file, and exactly when a <strong>Single Use</strong> file was deleted from the server as a result. As with all other request logs on TVFS, this includes the requester's IP address and is kept for <strong>4 months</strong> before automatic deletion — see "What we collect" above.</p>
-    <p>We can't technically know whether a password you enter on a landing page was correct or not — that check happens entirely on your device. Your browser does report back to us when a password attempt fails, purely so we can spot patterns like someone brute-forcing a link; a wrong guess doesn't reveal your password or file contents to us either way.</p>
-
-    <h2>Local storage</h2>
-    <p>TVFS stores some data only in your browser's local storage — such as your "Recently uploaded" list and a couple of preferences (e.g. chunk size, auto-copy). This never leaves your device unless you're logged in, in which case a synced copy of your upload history is also kept server-side (tied to your account) so it can follow you across devices.</p>
+    <h2>Third parties</h2>
+    <ul>
+        <li><strong>Cloudflare</strong> is in front of the whole site for security and connectivity and processes basic network data
+        (such as your IP address) on its own. See <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare's privacy policy</a>.</li>
+        <li>Fonts and scripts are served by TVFS itself; the pages load nothing from other sites.</li>
+        <li>Thumbnails, previews and audio analysis are made on the TVFS server itself; files are never sent to any other service.</li>
+    </ul>
 </div>
 </body>
 </html>

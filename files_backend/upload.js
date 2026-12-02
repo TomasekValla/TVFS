@@ -10,7 +10,8 @@ if (archiver.default) {
 }
 const router = express.Router();
 
-const { findUser, currentUser, nextPragueMidnight, HOST_USERNAME } = require('./userIdentity');
+const { findUser, currentUser, nextPragueMidnight, HOST_USERNAME, listAccounts } = require('./userIdentity');
+const accountFlags = require('./accountFlags');
 const userSync = require('./userSync');
 const thumbnails = require('./thumbnails');
 const requestLogger = require('./requestLogger');
@@ -24,7 +25,10 @@ const expiredPages = require('./expiredPages');
 const userSettings = require('./userSettings');
 const stats = require('./stats');
 const paths = require('./paths');
+const publicUrls = require('./publicUrls');
+const textStats = require('./textStats');
 paths.migrateFromWebRoot();
+stats.backfillFromLogs(paths.LOG_DIR); // once: uploads from before the statistics existed
 
 // ─── Session Store ───────────────────────────────────────────────────────────
 //
@@ -126,6 +130,7 @@ function sessionEnd(tier, remember) {
 function createSession(tier, username, remember) {
     const token = crypto.randomBytes(32).toString('hex');
     const user = currentUser(username);
+    if (tier > 0) accountFlags.noteLogin(username);
     sessions.set(tokenKey(token), { tier, username, expiresAt: sessionEnd(tier, remember), remember: !!remember && tier > 0, fp: user ? user.fingerprint : null });
     saveSessions();
     return token;
@@ -137,13 +142,35 @@ function createSession(tier, username, remember) {
 // a TVFS Users Only share can ALSO offer to remember you site-wide,
 // instead of only granting access to that one share) — one place decides
 // what a "remembered" login actually means.
+// Session cookie names. Browsers use only the __Host- cookie: host-only, Secure, Path=/, so a sibling subdomain of
+// tomasekvalla.cz can neither set nor read it. Programs (the naTiVeFS app, its video player, the CLI) keep the old
+// name; a browser always sends a User-Agent starting with "Mozilla/", which a page cannot change, so an old-name
+// cookie planted into a browser is ignored.
+const SESSION_COOKIE = '__Host-tvfs_token';
+const LEGACY_SESSION_COOKIE = 'tvfs_token';
+const isBrowser = req => /^Mozilla\//.test((req.get && req.get('user-agent')) || '');
+function sessionToken(req) {
+    const c = req.cookies || {};
+    return c[SESSION_COOKIE] || (isBrowser(req) ? undefined : c[LEGACY_SESSION_COOKIE]) || undefined;
+}
+function clearSessionCookies(res) {
+    res.clearCookie(SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: true });
+    res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: true });
+    res.clearCookie('tvfs_tier', { path: '/', sameSite: 'lax', secure: true });
+}
+
 function issueLoginCookie(res, tier, username, remember) {
     const sessionToken = createSession(tier, username, remember);
     const baseOpts = { httpOnly: true, path: '/', sameSite: 'lax', secure: true };
     if (tier === 0) baseOpts.expires = new Date(nextPragueMidnight()); // host: until midnight
     else if (remember) baseOpts.maxAge = SESSION_REMEMBER_MS; // persistent
     // else: no maxAge/expires set at all → true browser-session cookie
-    res.cookie('tvfs_token', sessionToken, baseOpts);
+    if (isBrowser(res.req)) {
+        res.cookie(SESSION_COOKIE, sessionToken, baseOpts);
+        res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: true }); // from before the rename
+    } else {
+        res.cookie(LEGACY_SESSION_COOKIE, sessionToken, baseOpts);
+    }
     res.cookie('tvfs_tier', String(tier), { ...baseOpts, httpOnly: false });
     return sessionToken;
 }
@@ -183,7 +210,7 @@ function deleteUserSessions(username) {
 // Session cookie only. Credentials in a request body are accepted solely by the
 // login routes (/auth, /verify-password and the Users Only login), which are rate limited.
 function authenticateRequest(req) {
-    const token = req.cookies && req.cookies.tvfs_token;
+    const token = sessionToken(req);
     if (token) {
         const session = getSession(token);
         if (session) {
@@ -227,6 +254,7 @@ function checkLogin(req, res, username, password) {
     } else {
         loginFailuresByIp.fail(ipKey);
         loginFailuresByUser.fail(userKey);
+        requestLogger.logEvent(req, 'login_fail', {});
     }
     return { blocked: false, user };
 }
@@ -522,6 +550,22 @@ function getFileType(mimeType) {
     return 'file';
 }
 
+// "Written with AI" (owner, 1.3): the uploader declares a .md / .txt was written partly or fully with generative AI;
+// its reader page then shows a note above the text. The stored file itself is never changed.
+// 'partly' (also the first version's true / '1') or 'fully'; anything else: no note.
+function wantsAiFlag(raw) {
+    if (raw === 'fully') return 'fully';
+    return raw === true || raw === 1 || raw === 'true' || raw === '1' || raw === 'partly' ? 'partly' : null;
+}
+function aiNoteHtml(level) {
+    if (level !== 'partly' && level !== 'fully') return '';
+    const what = level === 'fully' ? 'this text was written' : 'parts of this text were written';
+    return '<div class="ai-note" role="note" style="box-sizing:border-box;max-width:860px;width:calc(100% - 40px);margin:16px auto 0;'
+        + 'padding:10px 14px;border:1px solid rgba(255,190,70,.45);background:rgba(255,190,70,.10);border-radius:10px;'
+        + 'font:14px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">&#129302; The author declared that ' + what
+        + ' with generative AI. Verify the facts and do not rely on this document too much.</div>';
+}
+
 // Voice note flag from a request: true / 'true' / '1' / 1, and only for audio
 function wantsVoiceNote(raw, mimeType) {
     const on = raw === true || raw === 1 || raw === 'true' || raw === '1';
@@ -551,7 +595,7 @@ function generateReaderId() {
 // jeden hostovaný fonts.css (viz fonts_download.py níž), protože japonské
 // fonty se dělí do desítek unicode-range kousků a to je potřeba mít
 // vygenerované správně na jednom místě, ne kopírovat ručně.
-const FONTS_BASE_URL = 'https://files.tomasekvalla.cz/fonts';
+const FONTS_BASE_URL = publicUrls.pageUrl('/fonts');
 const FONTS_CSS_URL = FONTS_BASE_URL + '/fonts.css';
 
 const READER_FONTS = [
@@ -739,7 +783,7 @@ window.addEventListener('resize', onScroll);
 `;
 }
 
-function generateTextReaderHtml(txtUrl, originalName) {
+function generateTextReaderHtml(txtUrl, originalName, ai = false) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -766,6 +810,7 @@ ${appOffer.css()}
 <body>
 ${appOffer.html({ audio: false })}
 ${buildReaderChromeHtml(originalName, txtUrl, originalName)}
+${aiNoteHtml(ai)}
 <div class="content"><pre id="textContent" class="loading">Loading…</pre></div>
 <script>
 ${buildReaderChromeJs('--content-font')}
@@ -954,7 +999,7 @@ silentCheck();
 
 // fileUrl: the real public link of the stored file. Readers must not guess the
 // directory: it depends on the MIME type the browser sent, not on the extension.
-function maybeCreateTextReader(storedFilename, originalName, mimeType, expiresAt, fileUrl, ownerKey = null) {
+function maybeCreateTextReader(storedFilename, originalName, mimeType, expiresAt, fileUrl, ownerKey = null, ai = false) {
     // Generate a reader page for .txt files (or text/plain)
     const isTxt = mimeType === 'text/plain' || storedFilename.toLowerCase().endsWith('.txt');
     if (!isTxt) return null;
@@ -963,11 +1008,11 @@ function maybeCreateTextReader(storedFilename, originalName, mimeType, expiresAt
     const txtUrl = fileUrl;
 
     try {
-        const html = generateTextReaderHtml(txtUrl, originalName);
+        const html = generateTextReaderHtml(txtUrl, originalName, ai);
         // Slug comes from the original name only, so same-named uploads collide: never overwrite
         const { filename: readerFilename, filePath: readerPath } =
             safeFs.writeFileUnique(dirs.text, `${readerSlug}_txt_tvfsreader.html`, html);
-        const readerUrl = `https://files.tomasekvalla.cz/files/text/${readerFilename}`;
+        const readerUrl = publicUrls.pageUrl(`/files/text/${readerFilename}`);
         console.log(`📖 [TEXT READER] Created ${readerFilename} for ${storedFilename}`);
 
         // Register reader in registry with same expiry
@@ -1025,7 +1070,7 @@ const MD_RENDER_JS = `function renderMd(el,t){
     go();
   }`;
 
-function generateMdReaderHtml(mdUrl, originalName) {
+function generateMdReaderHtml(mdUrl, originalName, ai = false) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1079,6 +1124,7 @@ ${appOffer.css()}
 <body>
 ${appOffer.html({ audio: false })}
 ${buildReaderChromeHtml(originalName, mdUrl, originalName)}
+${aiNoteHtml(ai)}
 <div class="content"><div id="mdContent" class="md-body loading">Loading&#8230;</div></div>
 ${MD_LIBS_HTML}
 <script>
@@ -1290,17 +1336,17 @@ silentCheck();
 
 // .md files land in files/text only when the browser sends text/markdown; Windows
 // browsers usually send application/octet-stream, which stores them in files/download.
-function maybeCreateMdReader(storedFilename, originalName, mimeType, expiresAt, fileUrl, ownerKey = null) {
+function maybeCreateMdReader(storedFilename, originalName, mimeType, expiresAt, fileUrl, ownerKey = null, ai = false) {
     const isMd = mimeType === 'text/markdown' || storedFilename.toLowerCase().endsWith('.md');
     if (!isMd) return null;
 
     const mdUrl = fileUrl;
     try {
         const readerSlug = originalName.replace(/\.[^.]+$/, '').replace(/[^\w\-]/g, '_').replace(/_+/g, '_').slice(0, 40) || generateReaderId();
-        const html = generateMdReaderHtml(mdUrl, originalName);
+        const html = generateMdReaderHtml(mdUrl, originalName, ai);
         const { filename: readerFilename, filePath: readerPath } =
             safeFs.writeFileUnique(dirs.text, `${readerSlug}_md_tvfsreader.html`, html);
-        const readerUrl = `https://files.tomasekvalla.cz/files/text/${readerFilename}`;
+        const readerUrl = publicUrls.pageUrl(`/files/text/${readerFilename}`);
         console.log(`📖 [MD READER] Created ${readerFilename} for ${storedFilename}`);
         const mdReadFileId = generateFileId();
         registry.files.push({
@@ -1336,7 +1382,7 @@ async function maybeCreateAudioPlayer(storedFilename, originalName, mimeType, fi
     );
     if (!result) return null;
 
-    const playerUrl = `https://files.tomasekvalla.cz/files/players/${result.playerFilename}`;
+    const playerUrl = publicUrls.pageUrl(`/files/players/${result.playerFilename}`);
 
     const playerFileId = generateFileId();
     registry.files.push({
@@ -1782,7 +1828,15 @@ router.get('/config', (req, res) => {
     const auth = authenticateRequest(req);
     if (!auth.valid) return res.status(403).json({ error: 'Unauthorized' });
     res.set('Cache-Control', 'no-store');
-    res.json(limits.clientConfig(auth.tier));
+    res.json(limits.clientConfig(auth.tier, storedBytesOf(auth.ownerKey)));
+});
+
+// ─── GET /api/hosts ──────────────────────────────────────────────────────────
+// Public: where TVFS lives now. The naTiVeFS app reads it, so moving to new hosts needs no app release.
+// page = upload page, generated pages and the API; content = uploaded files; known = every TVFS host, old and new.
+router.get('/hosts', (req, res) => {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json({ page: publicUrls.PAGE, content: publicUrls.CONTENT, known: publicUrls.HOSTS });
 });
 
 // ─── GET /api/space ──────────────────────────────────────────────────────────
@@ -1866,13 +1920,12 @@ router.post('/auth', (req, res) => {
 // ─── POST /api/logout ────────────────────────────────────────────────────────
 
 router.post('/logout', (req, res) => {
-    const token = req.cookies && req.cookies.tvfs_token;
+    const token = sessionToken(req);
     if (token) deleteSession(token);
 
     // sameSite must match what /auth and issueLoginCookie() actually set
     // ('lax') for clearCookie to reliably match the cookie in every browser.
-    res.clearCookie('tvfs_token', { path: '/', sameSite: 'lax', secure: true });
-    res.clearCookie('tvfs_tier',  { path: '/', sameSite: 'lax', secure: true });
+    clearSessionCookies(res);
     res.json({ ok: true });
 });
 
@@ -1881,9 +1934,8 @@ router.post('/logout', (req, res) => {
 router.post('/logout-everywhere', (req, res) => {
     const auth = authenticateRequest(req);
     if (!auth.valid) return res.status(403).json({ error: 'Unauthorized' });
-    const count = auth.isHost ? (deleteSession(req.cookies.tvfs_token), 1) : deleteUserSessions(auth.username);
-    res.clearCookie('tvfs_token', { path: '/', sameSite: 'lax', secure: true });
-    res.clearCookie('tvfs_tier',  { path: '/', sameSite: 'lax', secure: true });
+    const count = auth.isHost ? (deleteSession(sessionToken(req)), 1) : deleteUserSessions(auth.username);
+    clearSessionCookies(res);
     res.json({ ok: true, sessionsEnded: count });
 });
 
@@ -2086,7 +2138,7 @@ router.post('/file/:id/keep-max', (req, res) => {
     if (!file.ownerKey || file.ownerKey !== auth.ownerKey) return res.status(403).json({ error: 'Only the uploader can change this' });
     // the file is already on disk, so the free-space rules count without it
     const available = limits.availableBytes();
-    const maxMin = limits.maxExpiryMinutes(auth.tier, file.size || 0, available === null ? null : available + (file.size || 0));
+    const maxMin = limits.maxExpiryMinutes(auth.tier, file.size || 0, available === null ? null : available + (file.size || 0), Date.now(), storedBytesOf(auth.ownerKey, file));
     const target = auth.tier === 0 ? limits.maxExpiryMinutes(0, 0) * 60000 + Date.now() : (file.uploadedAt || Date.now()) + maxMin * 60000;
     if (target > file.expiresAt) {
         file.expiresAt = target;
@@ -2166,9 +2218,14 @@ internal.get('/count', (req, res) => {
     let p = String(req.query.u || '').split('?')[0];
     try { p = decodeURIComponent(p); } catch (e) { return res.status(204).end(); }
     // previews in the upload page's own lists are not opens
+    // data sent (every request, previews too): the exact stored file and the asked range
+    const m = /^\/files\/([a-z]+)\/([^/]+)$/.exec(p);
+    const stored = m && registry.files.find(f => f.directory === m[1] && f.storedName === m[2]);
+    const parent = stored ? fileForLinkPath(p) : null;
+    if (stored && String(req.query.m || 'GET') === 'GET') stats.countDownload(parent ? parent.id : stored.id, stored.size, req.headers.range);
     const referer = String(req.headers.referer || '');
     if (/\/upload(\.html)?(\?|#|$)/.test(referer.replace(/^https?:\/\/[^/]+/, ''))) return res.status(204).end();
-    const file = fileForLinkPath(p);
+    const file = parent;
     if (file) stats.countOpen(file.id, security.clientIp(req));
     res.status(204).end();
 });
@@ -2196,6 +2253,90 @@ main{max-width:440px;background:var(--card);border-radius:16px;padding:28px 26px
 h1{font-size:1.35rem;margin:0 0 10px}p{color:var(--muted);margin:0 0 20px}a{color:var(--accent);font-weight:600;text-decoration:none}
 </style></head><body><main><h1>${title}</h1><p>${text}</p><a href="/upload.html">Go to TVFS</a></main></body></html>`;
 }
+
+// ─── GET /api/health ─────────────────────────────────────────────────────────
+// For an uptime monitor: 200 when the registry is loaded and the disk is above the reserve, else 503.
+// Details only for the admin tier.
+const STARTED_AT = Date.now();
+router.get('/health', (req, res) => {
+    const free = limits.freeBytes();
+    const ok = Array.isArray(registry.files) && (free === null || free >= limits.RESERVE_BYTES);
+    res.set('Cache-Control', 'no-store');
+    const auth = authenticateRequest(req);
+    const body = { ok, uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000) };
+    if (auth.valid && auth.tier === 3) Object.assign(body, { freeBytes: free, availableBytes: limits.availableBytes(), files: registry.files.length, media: mediaQueue.stats(), node: process.version });
+    res.status(ok ? 200 : 503).json(body);
+});
+
+// ─── Admin (tier 3 only) ─────────────────────────────────────────────────────
+function requireAdmin(req, res, next) {
+    const auth = authenticateRequest(req);
+    if (!auth.valid || auth.tier !== 3) return res.status(403).json({ error: 'Admins only' });
+    req.auth = auth;
+    next();
+}
+
+// Events of the last 24 hours from the request log
+function last24h() {
+    const since = Date.now() - 24 * 3600 * 1000;
+    const out = { uploads: 0, uploadedBytes: 0, failedUploads: 0, failedLogins: 0, deletions: 0 };
+    const files = fs.existsSync(paths.LOG_DIR) ? fs.readdirSync(paths.LOG_DIR).filter(n => /^uploads-\d{4}-\d{2}\.jsonl$/.test(n)).sort().slice(-2) : [];
+    for (const name of files) {
+        for (const line of fs.readFileSync(path.join(paths.LOG_DIR, name), 'utf8').split('\n')) {
+            if (!line) continue;
+            let e; try { e = JSON.parse(line); } catch (err) { continue; }
+            if (!(Date.parse(e.time) >= since)) continue;
+            if (e.event === 'complete') { out.uploads++; out.uploadedBytes += Number(e.size) || 0; }
+            else if (e.event === 'failed') out.failedUploads++;
+            else if (e.event === 'login_fail' || e.event === 'protected_login_fail') out.failedLogins++;
+            else if (e.event === 'deleted_manual') out.deletions++;
+        }
+    }
+    return out;
+}
+
+router.get('/admin/overview', requireAdmin, (req, res) => {
+    const main = registry.files.filter(f => !f.isTextReader && !f.isMdReader && !f.isAudioPlayer);
+    const sumFor = pred => main.filter(pred).reduce((a, f) => ({ files: a.files + 1, bytes: a.bytes + (f.size || 0) }), { files: 0, bytes: 0 });
+    const users = listAccounts().map(a => ({ ...a, ...sumFor(f => f.ownerKey === 'user:' + a.codename), lastLogin: accountFlags.lastLogin(a.codename), disabled: accountFlags.isDisabled(a.codename) }));
+    const recent = main.slice().sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0)).slice(0, 60).map(f => ({
+        id: f.id, name: f.originalName, owner: f.ownerKey ? (f.ownerKey.startsWith('host:') ? 'host' : f.ownerKey.replace(/^user:/, '')) : null,
+        size: f.size || 0, uploadedAt: f.uploadedAt, expiresAt: f.expiresAt, link: publicUrls.contentUrl(`/files/${f.directory}/${f.storedName}`),
+    }));
+    res.set('Cache-Control', 'no-store');
+    res.json({
+        disk: { freeBytes: limits.freeBytes(), availableBytes: limits.availableBytes(), reserveBytes: limits.RESERVE_BYTES },
+        users, host: sumFor(f => f.ownerKey && f.ownerKey.startsWith('host:')), unowned: sumFor(f => !f.ownerKey),
+        last24h: last24h(), stats: stats.global(), media: mediaQueue.stats(), recent,
+    });
+});
+
+// Takedown: remove any file now (no 410 page, it is gone as if it never existed)
+router.post('/admin/file/:id/delete', requireAdmin, (req, res) => {
+    const file = registry.files.find(f => f.id === req.params.id);
+    if (!file) return res.status(404).json({ error: 'Not found' });
+    removeFile(file, 'takedown');
+    requestLogger.logEvent(req, 'admin_takedown', { fileId: file.id });
+    res.json({ deleted: true });
+});
+
+// Disable / enable an account, or remove all of its files
+router.post('/admin/user/:codename', requireAdmin, (req, res) => {
+    const codename = req.params.codename;
+    if (!listAccounts().some(a => a.codename === codename)) return res.status(404).json({ error: 'No such account' });
+    const { disabled, deleteFiles } = req.body || {};
+    if (typeof disabled === 'boolean') {
+        if (codename === req.auth.username && disabled) return res.status(400).json({ error: 'You cannot disable yourself' });
+        accountFlags.setDisabled(codename, disabled);
+        if (disabled) deleteUserSessions(codename);
+    }
+    let removed = 0;
+    if (deleteFiles === true) {
+        for (const f of registry.files.filter(f => f.ownerKey === 'user:' + codename)) { removeFile(f, 'takedown'); removed++; }
+    }
+    requestLogger.logEvent(req, 'admin_user_change', { codename, disabled: typeof disabled === 'boolean' ? disabled : undefined, removed });
+    res.json({ ok: true, disabled: accountFlags.isDisabled(codename), removed });
+});
 
 // ─── GET /api/upload/styled-link/:fileId ─────────────────────────────────────
 // Polled by the frontend while ffprobe metadata (bitrate/fps/resolution/…) is
@@ -2233,13 +2374,19 @@ function makeHostRoom(needed) {
     }
 }
 
+// What this uploader keeps on the server now (their files, not the generated pages)
+function storedBytesOf(ownerKey, exceptFile = null) {
+    return registry.files.filter(f => f !== exceptFile && f.ownerKey === ownerKey && !f.isTextReader && !f.isMdReader && !f.isAudioPlayer)
+        .reduce((sum, f) => sum + (f.size || 0), 0);
+}
+
 // Size, batch, tier and free-space rules for a new upload; gives the expiry in minutes it gets
 function admitUpload(auth, size, batch, requestedExpiry) {
     const maxFile = limits.maxFileBytes(auth.tier);
     if (size > maxFile) return { ok: false, status: 413, error: `Too large: at most ${formatBytes(maxFile)} per file` };
     if (batch && batchBytes(batch) + size > limits.MAX_FILE_BYTES) return { ok: false, status: 413, error: 'A batch can hold at most 5 GB' };
     if (auth.tier === 0) makeHostRoom(size);
-    const expMinutes = limits.effectiveExpiryMinutes(auth.tier, size, requestedExpiry);
+    const expMinutes = limits.effectiveExpiryMinutes(auth.tier, size, requestedExpiry, undefined, storedBytesOf(auth.ownerKey));
     if (expMinutes <= 0) return { ok: false, status: 507, error: 'Not enough free space on the server for this file right now' };
     return { ok: true, expMinutes };
 }
@@ -2269,7 +2416,7 @@ function ownBatch(batchId, auth) {
 }
 
 router.post('/upload/init', rateLimit({ windowMs: 60 * 1000, max: 20, keyPrefix: 'init:' }), (req, res) => {
-    const { fileSize, totalChunks, uploadMode, expirationMinutes, batchId, voiceNote } = req.body || {};
+    const { fileSize, totalChunks, uploadMode, expirationMinutes, batchId, voiceNote, aiGenerated } = req.body || {};
 
     const auth = authenticateRequest(req);
     if (!auth.valid) {
@@ -2316,6 +2463,7 @@ router.post('/upload/init', rateLimit({ windowMs: 60 * 1000, max: 20, keyPrefix:
             expirationMinutes: expMinutes,
             batchId: batchCheck.batch ? batchCheck.batch.id : null,
             ...(wantsVoiceNote(voiceNote, mimeType) ? { voiceNote: true } : {}),
+            ...(wantsAiFlag(aiGenerated) ? { aiGenerated: wantsAiFlag(aiGenerated) } : {}),
             ownerKey: auth.ownerKey,
             ownerTier: auth.tier
     };
@@ -2617,7 +2765,7 @@ router.post('/upload/complete', async (req, res) => {
 
         // Build link
         const linkPath = `/files/${category}/${finalFilename}`;
-        const link = `https://files.tomasekvalla.cz${linkPath}`;
+        const link = publicUrls.contentUrl(linkPath);
 
         // Expiration — prefer the value sent now, fall back to what was set at init time
         const expMinutes = (expirationMinutes && limits.effectiveExpiryMinutes(auth.tier, manifest.fileSize, expirationMinutes)) || manifest.expirationMinutes || limits.effectiveExpiryMinutes(auth.tier, manifest.fileSize, null);
@@ -2625,14 +2773,18 @@ router.post('/upload/complete', async (req, res) => {
 
         // Register in file registry
         const fileId = generateFileId();
-        const textReaderLink = maybeCreateTextReader(finalFilename, manifest.filename, manifest.mimeType, expiresAt, link, auth.ownerKey);
+        const textReaderLink = maybeCreateTextReader(finalFilename, manifest.filename, manifest.mimeType, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(manifest.aiGenerated));
+        // readers name the counts in their styled link: "· 1,234 words · 56 lines · 7,890 characters"
+        const readerCounts = (textReaderLink || null) && textStats.linkSuffix(textStats.forFile(finalPath, manifest.filename));
         const textReaderStyledLink = textReaderLink
-            ? `[${manifest.filename} - TomasekValla Filestream System Reader](${textReaderLink})`
+            ? `[${manifest.filename} - TomasekValla Filestream System Reader${readerCounts}](${textReaderLink})`
             : null;
-        const mdReaderLink = maybeCreateMdReader(finalFilename, manifest.filename, manifest.mimeType, expiresAt, link, auth.ownerKey);
-        const mdReaderStyledLink = mdReaderLink ? `[${manifest.filename} - TVFS MD Reader](${mdReaderLink})` : null;
+        const mdReaderLink = maybeCreateMdReader(finalFilename, manifest.filename, manifest.mimeType, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(manifest.aiGenerated));
+        const mdReaderStyledLink = mdReaderLink
+            ? `[${manifest.filename} - TVFS MD Reader${textStats.linkSuffix(textStats.forFile(finalPath, manifest.filename))}](${mdReaderLink})`
+            : null;
         const audioPlayerResult = (getFileType(manifest.mimeType) === 'audio' && !auth.isHost)
-            ? await maybeCreateAudioPlayer(finalFilename, manifest.filename, manifest.mimeType, finalPath, link, expiresAt, manifest.voiceNote === true, auth.ownerKey)
+            ? await maybeCreateAudioPlayer(finalFilename, manifest.filename, manifest.mimeType, finalPath, publicUrls.toPage(link), expiresAt, manifest.voiceNote === true, auth.ownerKey)
             : null;
         const audioPlayerLink = audioPlayerResult ? audioPlayerResult.playerUrl : null;
         const audioPlayerStyledLink = audioPlayerResult
@@ -2811,7 +2963,7 @@ router.post('/upload/batch/complete', async (req, res) => {
 
     // Build file rows for landing page using proper HTML escaping
     const fileRows = batchFiles.map((f, idx) => {
-        const url = `https://files.tomasekvalla.cz/files/${f.directory}/${f.storedName}`;
+        const url = publicUrls.contentUrl(`/files/${f.directory}/${f.storedName}`);
         const size = formatBytes(f.size);
         const safeName = escapeHtml(f.originalName);
         return `        <div class="file-row">
@@ -2827,7 +2979,7 @@ router.post('/upload/batch/complete', async (req, res) => {
 
     // Build files array for JS — use safeScriptJson to prevent </script> injection
     const filesData = await Promise.all(batchFiles.map(async (f) => {
-        const url = `https://files.tomasekvalla.cz/files/${f.directory}/${f.storedName}`;
+        const url = publicUrls.contentUrl(`/files/${f.directory}/${f.storedName}`);
         const probe = await probeMedia(f.path, f.category);
         const textStats = isTextFile(f.mimeType, f.originalName) ? await getTextStats(f.path) : null;
         const label = buildStyledLabel(f.originalName, f.size, f.category, probe, textStats);
@@ -2838,7 +2990,7 @@ router.post('/upload/batch/complete', async (req, res) => {
         };
     }));
 
-    const landingPageUrl = `https://files.tomasekvalla.cz/files/batch/${batchId}.html`;
+    const landingPageUrl = publicUrls.pageUrl(`/files/batch/${batchId}.html`);
     const batchStyledLink = `[${batchFiles.length} Files (${totalSize}) - TomasekValla Filestream System](${landingPageUrl})`;
 
     const html = `<!DOCTYPE html>
@@ -2974,7 +3126,7 @@ router.post('/upload/batch/complete', async (req, res) => {
         link: landingPageUrl,
         styledLink: batchStyledLink,
         files: batchFiles.map((f, idx) => {
-            const link = `https://files.tomasekvalla.cz/files/${f.directory}/${f.storedName}`;
+            const link = publicUrls.contentUrl(`/files/${f.directory}/${f.storedName}`);
             return {
                 id: f.id,
                 originalName: f.originalName,
@@ -3014,7 +3166,7 @@ router.post('/batch/:id/zip', rateLimit({ windowMs: 10 * 60 * 1000, max: 10, key
     const fileIds = batchFiles.map(f => f.id).sort().join(',');
     const existing = registry.files.find(f => isBatchZipOf(f, batchId) && f.zipOfFiles === fileIds && fs.existsSync(f.path));
     if (existing) {
-        return res.json({ link: `https://files.tomasekvalla.cz/files/download/${existing.storedName}` });
+        return res.json({ link: publicUrls.contentUrl(`/files/download/${existing.storedName}`) });
     }
 
     // Concurrent clicks share one build instead of racing on the same file
@@ -3105,7 +3257,7 @@ async function buildBatchZip(batchId, batchEntry, batchFiles, fileIds) {
 
     console.log(`📦 [BATCH ZIP] Created ${zipFilename} (${formatBytes(zipStats.size)})`);
 
-    return `https://files.tomasekvalla.cz/files/download/${zipFilename}`;
+    return publicUrls.contentUrl(`/files/download/${zipFilename}`);
 }
 
 // ─── POST /api/upload (standard small-file upload) ──────────────────────────
@@ -3183,7 +3335,7 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
     const category = getDirCategory(destDir);
 
     const linkPath = `/files/${category}/${filename}`;
-    const link = `https://files.tomasekvalla.cz${linkPath}`;
+    const link = publicUrls.contentUrl(linkPath);
     const fileType = getFileType(mimetype);
 
     const expiresAt = Date.now() + admit.expMinutes * 60 * 1000;
@@ -3191,16 +3343,19 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
     const fileId = generateFileId();
     const fileStats = fs.statSync(req.file.path);
 
-    const textReaderLink = maybeCreateTextReader(filename, originalName, mimetype, expiresAt, link, auth.ownerKey);
+    const textReaderLink = maybeCreateTextReader(filename, originalName, mimetype, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(req.body.aiGenerated));
+    const readerCounts = (textReaderLink || null) && textStats.linkSuffix(textStats.forFile(req.file.path, originalName));
     const textReaderStyledLink = textReaderLink
-        ? `[${originalName} - TomasekValla Filestream System Reader](${textReaderLink})`
+        ? `[${originalName} - TomasekValla Filestream System Reader${readerCounts}](${textReaderLink})`
         : null;
-    const mdReaderLink = maybeCreateMdReader(filename, originalName, mimetype, expiresAt, link, auth.ownerKey);
-    const mdReaderStyledLink = mdReaderLink ? `[${originalName} - TVFS MD Reader](${mdReaderLink})` : null;
+    const mdReaderLink = maybeCreateMdReader(filename, originalName, mimetype, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(req.body.aiGenerated));
+    const mdReaderStyledLink = mdReaderLink
+        ? `[${originalName} - TVFS MD Reader${textStats.linkSuffix(textStats.forFile(req.file.path, originalName))}](${mdReaderLink})`
+        : null;
 
     const wantedVoiceNote = wantsVoiceNote(req.body.voiceNote, mimetype);
     const audioPlayerResult = (fileType === 'audio' && !auth.isHost)
-        ? await maybeCreateAudioPlayer(filename, originalName, mimetype, req.file.path, link, expiresAt, wantedVoiceNote, auth.ownerKey)
+        ? await maybeCreateAudioPlayer(filename, originalName, mimetype, req.file.path, publicUrls.toPage(link), expiresAt, wantedVoiceNote, auth.ownerKey)
         : null;
     // the flag counts only if the server accepted it (real audio, short enough)
     const isVoiceNote = wantedVoiceNote && (!audioPlayerResult || audioPlayerResult.voiceNote);

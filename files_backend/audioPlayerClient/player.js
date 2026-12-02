@@ -128,7 +128,7 @@ function reportPlay(){
   tvfsPlayReported = true;
   try { fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: location.pathname }), keepalive: true }).catch(function(){}); } catch (e) {}
 }
-audio.addEventListener('play', function(){ btnPlay.innerHTML = CFG.icons.pause; reportPlay(); });
+audio.addEventListener('play', function(){ btnPlay.innerHTML = CFG.icons.pause; reportPlay(); visWake(); });
 audio.addEventListener('pause', function(){ btnPlay.innerHTML = CFG.icons.play; });
 audio.addEventListener('ended', function(){ btnPlay.innerHTML = CFG.icons.play; });
 
@@ -1721,6 +1721,7 @@ btnVis.addEventListener('click', function(){
   btnVis.classList.toggle('is-off', !visOn);
   savePrefs({ vis: visOn });
   if (!visOn) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  else visWake();
 });
 
 var PALETTE = ['#2fffc4', '#36d6ff', '#4f8dff', '#7a63ff', '#a95cff', '#e05cf0', '#ff6fb1', '#ffa07a', '#ffd27a', '#7dffa8'];
@@ -1797,11 +1798,11 @@ function buildField(){
   for (k = 0; k < count; k++) order[fill[bucket[k]]++] = k;
 }
 var resizeTimer = 0;
-window.addEventListener('resize', function(){ clearTimeout(resizeTimer); resizeTimer = setTimeout(buildField, 120); });
+window.addEventListener('resize', function(){ clearTimeout(resizeTimer); resizeTimer = setTimeout(function(){ buildField(); visWake(); }, 120); });
 buildField();
 
 var mouseX = -9999, mouseY = -9999, mouseT = 0;
-window.addEventListener('pointermove', function(e){ mouseX = e.clientX; mouseY = e.clientY; mouseT = performance.now(); }, { passive: true });
+window.addEventListener('pointermove', function(e){ mouseX = e.clientX; mouseY = e.clientY; mouseT = performance.now(); visWake(); }, { passive: true });
 window.addEventListener('pointerleave', function(){ mouseX = mouseY = -9999; });
 
 // Audio analysis
@@ -1927,8 +1928,21 @@ function analyse(dt, now){
 
 var visT = 0, lastFrame = 0, slowFrames = 0, frameCount = 0, discAngle = 0, swirlAngle = 0;
 var colorCache = new Array(HUES * TIERS);
+// the loop sleeps once playback is paused / ended and the field has faded to rest (no pointer near it either);
+// play, resize, pointer moves and switching the visualizer on wake it
+var visRaf = 0;
+function visSettled(){
+  if (onset > 1e-3 || drop > 1e-3 || spin > 1e-3 || bassSmooth > 1e-3) return false;
+  for (var i = 0; i < HIST; i++) if (hist[i] > 1e-3) return false;
+  return true;
+}
+function visWake(){
+  if (visRaf) return;
+  lastFrame = 0;
+  visRaf = requestAnimationFrame(frame);
+}
 function frame(now){
-  requestAnimationFrame(frame);
+  visRaf = audio.paused && visSettled() && now - mouseT >= 4000 ? 0 : requestAnimationFrame(frame);
   var dt = Math.min(0.05, (now - (lastFrame || now)) / 1000); lastFrame = now;
   analyse(dt, now);
 
@@ -2016,7 +2030,134 @@ function frame(now){
   }
   ctx.globalAlpha = 1;
 }
-requestAnimationFrame(frame);
+visWake();
+
+// ─── Export (FLAC) ───────────────────────────────────────────────────────────
+// The track rendered offline through the same engine as playback (EQ, filter, effects, width, 8D, tempo, pitch),
+// then saved as a lossless FLAC in the track's own sample rate and bit depth (24-bit sources stay 24-bit, lossy
+// ones become 16-bit). Listening level is not part of the export: normalization is off and a volume under 100%
+// counts as 100%; the boost above 100% is an effect and stays. Everything runs on this device.
+var btnExport = $('btnExport');
+var exporting = false, exportRate = 44100;
+function exportLabel(t){ if (btnExport) btnExport.textContent = t; }
+function exportBusy(on){ exporting = on; if (btnExport) btnExport.disabled = on; }
+
+function loadOriginal(url, onProgress){
+  return fetch(url, { credentials: 'include' }).then(function(r){
+    if (!r.ok) throw new Error('the track could not be loaded (' + r.status + ')');
+    var total = Number(r.headers.get('Content-Length')) || 0;
+    if (!r.body || !r.body.getReader || !total) return r.arrayBuffer();
+    var reader = r.body.getReader(), parts = [], got = 0;
+    function pump(){
+      return reader.read().then(function(x){
+        if (x.done) {
+          var out = new Uint8Array(got), o = 0;
+          parts.forEach(function(p){ out.set(p, o); o += p.length; });
+          return out.buffer;
+        }
+        parts.push(x.value); got += x.value.length; onProgress(got / total);
+        return pump();
+      });
+    }
+    return pump();
+  });
+}
+
+// The pitch worklet always delays its input (worklets.js DELAY, plus render quanta): measured once per export with
+// an impulse through the same neutral chain, so the export can start exactly where the track starts.
+function measureLatency(sr){
+  var oc = new OfflineAudioContext(2, sr + 8192, sr);
+  var imp = oc.createBuffer(1, 64, sr); imp.getChannelData(0)[0] = 0.5;
+  var src = oc.createBufferSource(); src.buffer = imp;
+  var E = createEngine(oc, src);
+  return E.loadWorklet().catch(function(){ return false; }).then(function(){
+    src.start(0);
+    return oc.startRendering();
+  }).then(function(r){
+    var x = r.getChannelData(0);
+    for (var i = 0; i < x.length; i++) if (Math.abs(x[i]) > 1e-4) return i;
+    return 0;
+  });
+}
+
+function renderOffline(buf, onProgress){
+  var sr = buf.sampleRate;
+  var T = values.tempo || 1;
+  var P = Math.pow(T, (values.nightcore || 0) / 100) * Math.pow(2, (values.pitch || 0) / 12);
+  // offline the source is resampled by T (its pitch moves with it), the worklet shifts the rest
+  var shift = P / T; if (Math.abs(Math.log(shift)) < 6e-4) shift = 1;
+  var tail = (values.reverb > 0 ? 0.5 * Math.pow(10, (values.room || 0) / 100) + 0.3 : 0)
+           + (values.echo > 0 ? (values.echoTime || 375) / 1000 * (4 + 20 * (values.feedback || 0) / 100) : 0);
+  var length = 0, latency = 0, oc, src, E;
+  return measureLatency(sr).then(function(lat){
+    latency = lat;
+    length = Math.ceil((buf.duration / T + Math.min(tail, 12) + 0.05) * sr) + latency;
+    oc = new OfflineAudioContext(2, length, sr);
+    src = oc.createBufferSource(); src.buffer = buf; src.playbackRate.value = T;
+    E = createEngine(oc, src);
+    return E.loadWorklet().catch(function(){ return false; });
+  }).then(function(ok){
+    if (!ok && (shift !== 1 || values.width !== 100 || values.rotate > 0)) throw new Error('this browser cannot render pitch, width or 8D offline');
+    E.setPitchShift(shift);
+    E.setNorm(1, true);
+    Object.keys(CONTROLS).forEach(function(id){
+      if (id === 'tempo' || id === 'pitch' || id === 'nightcore') return;
+      E.set(id, id === 'volume' ? Math.max(100, values.volume) : values[id], true);
+    });
+    E.setEq(eqBands.map(eqEffective), true);
+    src.start(0);
+    // progress: the render stops briefly every couple of seconds of audio. Firefox (and Zen) have no suspend() on
+    // an offline context: there the render runs in one go and the label shows no percentage (onProgress(null)).
+    if (typeof oc.suspend === 'function') {
+      var step = Math.max(1, length / sr / 40);
+      for (var t = step; t < length / sr; t += step) {
+        (function(at){ oc.suspend(at).then(function(){ onProgress(at / (length / sr)); oc.resume(); }); })(t);
+      }
+    } else {
+      onProgress(null);
+    }
+    return oc.startRendering();
+  }).then(function(r){
+    // drop the worklet delay at the start (the length above already added it at the end)
+    return [0, 1].map(function(c){ return r.getChannelData(c).subarray(latency); });
+  });
+}
+
+function saveFile(bytes, name){
+  var blob = new Blob([bytes], { type: 'audio/flac' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+}
+
+function exportTrack(){
+  if (exporting) return;
+  var url = audio.currentSrc || btnDownload.href || CFG.audioUrl;
+  if (!url || !window.OfflineAudioContext || !window.TVFSFlac) { exportLabel('Export is not available in this browser'); return; }
+  exportBusy(true);
+  exportLabel('Downloading the track (0%)…');
+  loadOriginal(url, function(f){ exportLabel('Downloading the track (' + Math.round(f * 100) + '%)…'); }).then(function(data){
+    exportLabel('Preparing (0%)…');
+    exportRate = CFG.sampleRateHz || 44100;
+    return new OfflineAudioContext(2, 1, exportRate).decodeAudioData(data);
+  }).then(function(buf){
+    return renderOffline(buf, function(f){ exportLabel(f === null ? 'Preparing…' : 'Preparing (' + Math.round(f * 100) + '%)…'); });
+  }).then(function(chans){
+    var bps = CFG.bitDepth >= 24 ? 24 : 16;
+    exportLabel('Encoding (0%)…');
+    return TVFSFlac.encode(chans, exportRate, bps, function(f){ exportLabel('Encoding (' + Math.round(f * 100) + '%)…'); });
+  }).then(function(flac){
+    exportLabel('Saving…');
+    saveFile(flac, (CFG.exportName || 'track') + ' (TVFS edit).flac');
+    exportLabel('Saved ✓');
+    setTimeout(function(){ exportBusy(false); exportLabel('Export with these settings (FLAC)'); }, 2500);
+  }).catch(function(e){
+    console.error('[TVFS Audio Player] Export failed:', e);
+    exportLabel('Export failed: ' + (e && e.message ? e.message : e));
+    setTimeout(function(){ exportBusy(false); exportLabel('Export with these settings (FLAC)'); }, 5000);
+  });
+}
+if (btnExport) btnExport.addEventListener('click', exportTrack);
 
 // ─── Public hooks ───────────────────────────────────────────────────────────
 window.TVFSPlayer = { setSource: setSource, audio: audio };

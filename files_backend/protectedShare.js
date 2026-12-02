@@ -39,6 +39,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 
 const requestLogger = require('./requestLogger');
+const publicUrls = require('./publicUrls');
 const uploadRouter = require('./upload'); // for uploadRouter.authenticateRequest, .issueLoginCookie, .generateTextReaderHtml, .generateMdReaderHtml
 const audioPlayerLib = require('./audioPlayer'); // for the full BPM/waveform player, same one normal uploads get
 const { findUser, sha256 } = require('./userIdentity');
@@ -236,7 +237,7 @@ async function finalizeShare(shareId, shareDir, fileEntries, totalSize, owner, e
     const pageFilename = `${shareId}.html`;
     const pagePath = path.join(SHARE_PAGES_DIR, pageFilename);
     fs.writeFileSync(pagePath, buildProtectedLandingHtml(shareId));
-    const link = `https://files.tomasekvalla.cz/files/protected/pages/${pageFilename}`;
+    const link = publicUrls.pageUrl(`/files/protected/pages/${pageFilename}`);
 
     // Give text/markdown/audio files their own dedicated, gated reader/
     // player — distinct branding ("TVFS Users Only Reader"/"...Audio
@@ -255,7 +256,7 @@ async function finalizeShare(shareId, shareDir, fileEntries, totalSize, owner, e
         if (!category) continue;
 
         const baseName = path.basename(entry.relativePath);
-        const contentUrl = `https://files.tomasekvalla.cz/api/protected/${shareId}/file/${entry.index}`;
+        const contentUrl = publicUrls.pageUrl(`/api/protected/${shareId}/file/${entry.index}`);
 
         try {
             if (category === 'text' || category === 'md') {
@@ -265,14 +266,14 @@ async function finalizeShare(shareId, shareDir, fileEntries, totalSize, owner, e
                 const toolFilename = `${shareId}_${entry.index}_reader.html`;
                 const toolPagePath = path.join(SHARE_TOOLS_DIR, toolFilename);
                 fs.writeFileSync(toolPagePath, html);
-                entry.toolLink = `https://files.tomasekvalla.cz/files/protected/tools/${toolFilename}`;
+                entry.toolLink = publicUrls.pageUrl(`/files/protected/tools/${toolFilename}`);
                 entry.toolPagePath = toolPagePath;
             } else if (category === 'audio') {
                 const result = await audioPlayerLib.maybeCreateProtectedAudioPlayer(
                     baseName, mimeType, entry.path, SHARE_TOOLS_DIR, contentUrl, shareId, link
                 );
                 if (result) {
-                    entry.toolLink = `https://files.tomasekvalla.cz/files/protected/tools/${result.playerFilename}`;
+                    entry.toolLink = publicUrls.pageUrl(`/files/protected/tools/${result.playerFilename}`);
                     entry.toolPagePath = result.playerPath;
                 }
             }
@@ -704,7 +705,7 @@ router.get('/:id/file/:index', (req, res) => {
 
     const auth = uploadRouter.authenticateRequest(req);
     if (!auth.valid || auth.tier < 1) {
-        console.log(`🔒 [PROTECTED FILE] 403 — cookie ${req.cookies && req.cookies.tvfs_token ? 'present but invalid/expired' : 'missing'} (share=${entry.id}, index=${req.params.index}, ip=${clientIp(req)})`);
+        console.log(`🔒 [PROTECTED FILE] 403 — cookie ${req.cookies && (req.cookies['__Host-tvfs_token'] || req.cookies.tvfs_token) ? 'present but invalid/expired' : 'missing'} (share=${entry.id}, index=${req.params.index}, ip=${clientIp(req)})`);
         return res.status(403).json({ error: 'Not logged in — log in as a TVFS user first' });
     }
 

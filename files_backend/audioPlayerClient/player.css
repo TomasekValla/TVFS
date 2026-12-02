@@ -122,6 +122,14 @@ button{font:inherit; color:inherit;}
 }
 .norm-chip:hover{color:var(--text-main);}
 .norm-chip:active{transform:scale(.92); transition-duration:.07s;}
+/* Export: quiet on purpose, a text link under the meta line */
+.export-link{
+  margin-top:-4px; padding:2px 6px; background:none; border:0; cursor:pointer; font:500 .66rem var(--mono);
+  color:var(--text-secondary); opacity:.7; text-decoration:underline; text-decoration-color:transparent; text-underline-offset:3px;
+  transition:opacity .15s, color .15s, text-decoration-color .15s;
+}
+.export-link:hover{opacity:1; color:var(--text-main); text-decoration-color:currentColor;}
+.export-link:disabled{cursor:default; opacity:1; color:var(--accent-primary, #2fffc4); text-decoration:none;}
 
 /* ─── Rack ─── */
 .rack{padding:20px 20px 22px;}

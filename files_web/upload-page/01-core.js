@@ -319,6 +319,8 @@
             var k = voiceKey(f);
             return voiceNoteKeys.has(k) || (voiceChoiceKeys.has(k) && isAudioFile(f));
         }
+        // "Written with AI" of each .md / .txt in the list: 'partly' / 'fully' (absent = no); same key as above
+        var aiLevels = new Map();
 
         // Try to sniff extension from MIME type (basic)
         function extFromMime(mime) {

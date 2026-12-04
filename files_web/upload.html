@@ -9,7 +9,7 @@
     <title>TomasekValla Filestream System</title>
     <link rel="icon" type="image/x-icon" href="/icon.png">
     <link rel="manifest" href="/manifest.json?v=0b26918f8c">
-    <link rel="stylesheet" href="/upload-page/upload.css?v=f0fe76455e">
+    <link rel="stylesheet" href="/upload-page/upload.css?v=b2e252aa23">
 </head>
 <body>
 
@@ -401,8 +401,11 @@
                             <button class="tri-btn" data-val="compact">Compact</button>
                         </div>
                     </div>
-                    <div class="setting-explain"><span class="setting-explain-text">Compact = less space around and between the cards, so more fits on the screen without scrolling.</span></div>
-                    <button type="button" class="layout-reset" id="layoutResetBtn">Reset layout</button>
+                    <div class="setting-explain"><span class="setting-explain-text">Compact = less space around and between the cards, so more fits on the screen without scrolling. Arrange cards = drag the cards (and on wide windows the columns) where you want them.</span></div>
+                    <div class="layout-buttons">
+                        <button type="button" class="layout-reset" id="arrangeCardsBtn">Arrange cards</button>
+                        <button type="button" class="layout-reset" id="layoutResetBtn">Reset layout</button>
+                    </div>
                 </div>
                 <div class="setting-card">
                     <div class="setting-card-row">
@@ -630,18 +633,19 @@
 
     <script src="/tvfs-gate.js"></script>
     <script src="/upload-page/a11y.js?v=6626329078"></script>
-    <script src="/upload-page/01-core.js?v=245a8dc64a"></script>
-    <script src="/upload-page/02-views.js?v=bb110edbc4"></script>
+    <script src="/upload-page/01-core.js?v=74de006956"></script>
+    <script src="/upload-page/02-views.js?v=427becfc3d"></script>
     <script src="/upload-page/03-file-check.js?v=1420a0fe01"></script>
     <script src="/upload-page/04-helpers.js?v=4ab235fefb"></script>
     <script src="/upload-page/05-settings.js?v=d3567e21d0"></script>
-    <script src="/upload-page/06-auth.js?v=39f167b774"></script>
+    <script src="/upload-page/06-auth.js?v=cd4400c3a9"></script>
     <script src="/upload-page/07-recent-sync.js?v=b30d740a0b"></script>
-    <script src="/upload-page/08-files-modes.js?v=b701c75336"></script>
-    <script src="/upload-page/09-file-list.js?v=bff7326116"></script>
-    <script src="/upload-page/10-upload.js?v=6fe9e8e8ce"></script>
-    <script src="/upload-page/11-result.js?v=8160eb38f8"></script>
-    <script src="/upload-page/12-sharing.js?v=1f4fa67c90"></script>
+    <script src="/upload-page/08-files-modes.js?v=5ff5b4f7b8"></script>
+    <script src="/upload-page/09-file-list.js?v=c3868352fc"></script>
+    <script src="/upload-page/10-upload.js?v=a9e7cdd048"></script>
+    <script src="/upload-page/11-result.js?v=95a01b8ee6"></script>
+    <script src="/upload-page/12-sharing.js?v=f472955ec4"></script>
+    <script src="/upload-page/13-arrange.js?v=f2d57049ac"></script>
 
 
     <script src="/upload-page/background.js?v=71abb656a1"></script>

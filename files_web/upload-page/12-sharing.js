@@ -40,19 +40,20 @@
         updateAccessHint();
 
         // "Written with AI" (1.3): for .md / .txt uploads; the server shows a note on their reader page (never in the file).
-        // Shown only while such a file is in the list or the Text mode is open.
+        // Each text file in the list has its own No / Partly / Fully (09-file-list.js, kept in aiLevels); this switch is
+        // only for the text being written in the Text mode and goes with it to the list on "Add as a file".
         var aiSwitch = wireTriSwitch('aiSwitch', function () {});
         function isTextName(name) { return /\.(md|markdown|txt)$/i.test(name || ''); }
-        // 'partly' / 'fully' for a text file when the switch says so, else null
+        // 'partly' / 'fully' for a text file set so in its row, else null
         function wantsAiFlag(file) {
-            var v = aiSwitch && aiSwitch.get();
-            return (v === 'partly' || v === 'fully') && isTextName(file && file.name) ? v : null;
+            var v = file && isTextName(file.name) ? aiLevels.get(voiceKey(file)) : null;
+            return v === 'partly' || v === 'fully' ? v : null;
         }
         function updateAiSection() {
             var sec = document.getElementById('aiSection');
             if (!sec) return;
             var text = state.uploadMode === 'text';
-            var show = text || selectedFiles.some(function (e) { return isTextName(e.file && e.file.name); });
+            var show = text;
             // Text mode: right under the TXT / MD switch; otherwise with the other upload options
             var slot = document.getElementById(text ? 'aiTextSlot' : 'aiOptionsSlot');
             if (slot && sec.parentNode !== slot.parentNode && slot.nextSibling !== sec) slot.parentNode.insertBefore(sec, slot.nextSibling);

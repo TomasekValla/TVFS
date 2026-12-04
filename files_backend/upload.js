@@ -1046,29 +1046,16 @@ function maybeCreateTextReader(storedFilename, originalName, mimeType, expiresAt
 // DOMPurify cleans it; if DOMPurify did not load, raw HTML is shown as text and only safe link schemes survive.
 const MD_LIBS_HTML = `<script src="https://cdn.jsdelivr.net/npm/marked@9.1.6/marked.min.js" integrity="sha384-odPBjvtXVM/5hOYIr3A1dB+flh0c3wAT3bSesIOqEGmyUA4JoKf/YTWy0XKOYAY7" crossorigin="anonymous"><\/script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js" integrity="sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3" crossorigin="anonymous"><\/script>`;
-const MD_RENDER_JS = `function renderMd(el,t){
-    var tries=0;
-    function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-    function okUrl(u){var v=String(u||'').replace(/[\\u0000-\\u0020]/g,'');return !/^[a-z][a-z0-9+.\\-]*:/i.test(v)||/^(https?|mailto):/i.test(v);}
-    function go(){
-      if(typeof marked==='undefined'){
-        if(++tries>100){el.textContent=t;return;}
-        setTimeout(go,50);return;
-      }
-      var clean=typeof DOMPurify!=='undefined';
-      if(!renderMd.ready){
-        renderMd.ready=true;
-        marked.use({breaks:true,gfm:true,renderer:{
-          html:function(h){return clean?false:esc(h);},
-          link:function(href,title,text){return okUrl(href)?false:text;},
-          image:function(href,title,text){return okUrl(href)?false:esc(text);}
-        }});
-      }
-      var out=marked.parse(t);
-      el.innerHTML=clean?DOMPurify.sanitize(out):out;
+// The renderer (with the Obsidian extras) lives in mdReaderClient/ as plain JS/CSS and is inlined into each page.
+// Read on first use, so a missing client folder can only break reader generation, never the whole backend.
+let mdClientCache = null;
+function mdClient() {
+    if (!mdClientCache) {
+        const read = n => fs.readFileSync(path.join(__dirname, 'mdReaderClient', n), 'utf8').replace(/<\/(script|style)/gi, '<\\/$1');
+        mdClientCache = { js: read('reader.js'), css: read('reader.css') };
     }
-    go();
-  }`;
+    return mdClientCache;
+}
 
 function generateMdReaderHtml(mdUrl, originalName, ai = false) {
     return `<!DOCTYPE html>
@@ -1116,6 +1103,7 @@ body.light .md-body code { background:rgba(0,0,0,.06); }
 body.light .md-body pre  { background:rgba(0,0,0,.04); }
 body.light .md-body strong { color:#000; }
 body.light .md-body blockquote { background:rgba(124,77,255,.06); color:#1a1a1a; opacity:1; }
+${mdClient().css}
 @media (max-width:600px) { .content { padding:24px 16px; } }
 ${buildReaderChromeCss()}
 ${appOffer.css()}
@@ -1135,7 +1123,7 @@ fetch(${safeScriptJson(mdUrl)})
 .then(function(t){
   var el=document.getElementById('mdContent');
   el.classList.remove('loading');
-  ${MD_RENDER_JS}
+  ${mdClient().js}
   renderMd(el,t);
 })
 .catch(function(e){var el=document.getElementById('mdContent');el.className='error';el.textContent='Failed to load: '+e.message;});
@@ -1190,6 +1178,7 @@ body.light .md-body code { background:rgba(0,0,0,.06); }
 body.light .md-body pre  { background:rgba(0,0,0,.04); }
 body.light .md-body strong { color:#000; }
 body.light .md-body blockquote { background:rgba(124,77,255,.06); color:#1a1a1a; opacity:1; }
+${mdClient().css}
 @media (max-width:600px) { .content { padding:24px 16px; } }
 ${buildReaderChromeCss()}
 .gate-overlay{position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; background:rgba(10,10,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); padding:20px;}
@@ -1251,7 +1240,7 @@ function startLoad(){
   .then(function(t){
     var el=document.getElementById('mdContent');
     el.classList.remove('loading');
-    ${MD_RENDER_JS}
+    ${mdClient().js}
     renderMd(el,t);
   })
   .catch(function(e){var el=document.getElementById('mdContent');el.className='error';el.textContent='Failed to load: '+e.message;});
@@ -2966,9 +2955,16 @@ router.post('/upload/batch/complete', async (req, res) => {
         const url = publicUrls.contentUrl(`/files/${f.directory}/${f.storedName}`);
         const size = formatBytes(f.size);
         const safeName = escapeHtml(f.originalName);
+        // Files that got a player or reader page open there with one click (the name still links the raw file)
+        const toolLink = f.audioPlayerLink || f.mdReaderLink || f.textReaderLink;
+        const toolLabel = f.audioPlayerLink ? 'Play' : 'Read';
+        const toolButton = toolLink
+            ? `<a href="${escapeHtml(toolLink)}" target="_blank" class="file-open" title="Open in the ${f.audioPlayerLink ? 'player' : 'reader'}">${toolLabel}</a>`
+            : '';
         return `        <div class="file-row">
         <a href="${escapeHtml(url)}" target="_blank" class="file-name" title="${safeName}">${safeName}</a>
         <span class="file-size">${escapeHtml(size)}</span>
+        ${toolButton}
         <button class="file-copy" data-idx="${idx}" data-kind="link" title="Copy link">📄</button>
         <button class="file-copy" data-idx="${idx}" data-kind="styled" title="Copy styled">✨</button>
         </div>`;
@@ -3013,6 +3009,8 @@ router.post('/upload/batch/complete', async (req, res) => {
     .file-name { flex:1; min-width:0; color:#55efc4; text-decoration:none; font-weight:600; font-size:0.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .file-name:hover { text-decoration:underline; }
     .file-size { color:#8b8b9e; font-size:0.8rem; white-space:nowrap; }
+    .file-open { color:#fff; background:linear-gradient(135deg,#6c5ce7,#00b894); text-decoration:none; font-weight:700; font-size:0.75rem; padding:5px 12px; border-radius:999px; flex-shrink:0; }
+    .file-open:hover { filter:brightness(1.12); }
     .file-copy { background:none; border:none; cursor:pointer; font-size:0.95rem; padding:4px 6px; border-radius:6px; flex-shrink:0; }
     .file-copy:hover { background:rgba(255,255,255,0.08); }
     .actions { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
@@ -3135,6 +3133,7 @@ router.post('/upload/batch/complete', async (req, res) => {
                 styledLink: filesData[idx].styled,
                               size: f.size,
                               textReaderLink: f.textReaderLink || null,
+                              mdReaderLink: f.mdReaderLink || null,
                               audioPlayerLink: f.audioPlayerLink || null,
                               trackBpm: f.trackBpm || null
             };

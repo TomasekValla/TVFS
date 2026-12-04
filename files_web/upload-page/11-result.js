@@ -456,11 +456,13 @@
                 var readerBtn = document.createElement('button');
                 readerBtn.className = 'batch-file-copy';
                 readerBtn.textContent = '📖';
-                readerBtn.title = 'Open text reader';
-                readerBtn.style.display = fr.textReaderLink ? '' : 'none';
+                // .md files get the Markdown reader (mdReaderLink), .txt the text reader
+                var frReader = fr.mdReaderLink || fr.textReaderLink || null;
+                readerBtn.title = fr.mdReaderLink ? 'Open Markdown reader' : 'Open text reader';
+                readerBtn.style.display = frReader ? '' : 'none';
                 readerBtn.addEventListener('click', function(e) {
                     e.stopPropagation();
-                    if (fr.textReaderLink) window.open(fr.textReaderLink, '_blank');
+                    if (frReader) window.open(frReader, '_blank');
                 });
 
                 var playerBtn = document.createElement('button');

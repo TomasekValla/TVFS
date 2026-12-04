@@ -18,6 +18,52 @@
             uploadAll();
         });
 
+        // Per-file list of a long batch: it scrolls on its own and keeps the file being uploaded in view.
+        // After the user scrolls it, following pauses for a few seconds so it does not fight them.
+        var perFileUserScrollT = 0;
+        var perFileAutoScrolling = false;
+        function perFileEdges() {
+            var l = els.perFileProgress;
+            var scrolls = l.scrollHeight > l.clientHeight + 2;
+            l.classList.toggle('scrolls', scrolls);
+            l.classList.toggle('more-above', scrolls && l.scrollTop > 2);
+            l.classList.toggle('more-below', scrolls && l.scrollTop + l.clientHeight < l.scrollHeight - 2);
+        }
+        function perFileScrollInit() {
+            var l = els.perFileProgress;
+            l.scrollTop = 0;
+            if (!l.dataset.scrollHooked) {
+                l.dataset.scrollHooked = '1';
+                l.addEventListener('scroll', function() {
+                    perFileEdges();
+                    if (!perFileAutoScrolling) perFileUserScrollT = Date.now();
+                }, { passive: true });
+                l.addEventListener('scrollend', function() { perFileAutoScrolling = false; });
+                ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function(ev) {
+                    l.addEventListener(ev, function() { perFileAutoScrolling = false; perFileUserScrollT = Date.now(); }, { passive: true });
+                });
+            }
+            perFileUserScrollT = 0;
+            perFileEdges();
+        }
+        function perFileFollow(i) {
+            var l = els.perFileProgress;
+            var row = document.getElementById('pf-row-' + i);
+            if (!row || l.scrollHeight <= l.clientHeight + 2) return;
+            if (Date.now() - perFileUserScrollT < 4000) return;
+            // the active row sits in the third line: the faded top edge only covers rows that are done
+            var anchor = row;
+            for (var k = 0; k < 2 && anchor.previousElementSibling; k++) anchor = anchor.previousElementSibling;
+            var top = anchor.getBoundingClientRect().top - l.getBoundingClientRect().top + l.scrollTop;
+            var target = Math.max(0, Math.min(top, l.scrollHeight - l.clientHeight));
+            if (Math.abs(target - l.scrollTop) < 1) return;
+            var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            perFileAutoScrolling = true;
+            l.scrollTo({ top: target, behavior: reduce ? 'auto' : 'smooth' });
+            // browsers without scrollend: stop treating scroll events as ours after the animation
+            setTimeout(function() { perFileAutoScrolling = false; }, 700);
+        }
+
         async function uploadAll() {
             var files = selectedFiles.map(function(e) { return e.file; });
             var password = getPassword();
@@ -63,6 +109,7 @@
                     pfRow.appendChild(pfStatus);
                     els.perFileProgress.appendChild(pfRow);
                 }
+                perFileScrollInit();
             }
 
             var batchId = null;
@@ -112,6 +159,7 @@
                 var pfStatusEl = document.getElementById('pf-status-' + i);
                 if (pfFillEl) { pfFillEl.className = 'per-file-fill active'; }
                 if (pfStatusEl) pfStatusEl.textContent = '0%';
+                perFileFollow(i);
 
                 try {
                     var result = await uploadSingleFile(files[i], password, expirationMinutes, batchId, i, files.length, function(filePct, fileBytes) {

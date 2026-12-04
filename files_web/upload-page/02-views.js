@@ -180,6 +180,51 @@
         try { if (localStorage.getItem('tvfs_layout') === 'compact') document.body.classList.add('compact'); } catch (e) {}
         syncAppearanceSwitches();
 
+        // ============================================================
+        // CARD ARRANGEMENT - the order of the columns (wide windows), of the cards in the right column and of the
+        // cards on phones. Applied here, before the page shows; 13-arrange.js is the editor (drag / arrows).
+        // ============================================================
+        var CARD_LAYOUT_KEY = 'tvfs_card_layout';
+        var CARD_LAYOUT_DEFAULT = { cols: ['settings', 'upload', 'side'], side: ['recent', 'check', 'links'], mobile: ['upload', 'recent', 'settings'] };
+        function sameItems(a, b) { return Array.isArray(a) && a.length === b.length && b.every(function(x) { return a.indexOf(x) >= 0; }); }
+        function readCardLayout() {
+            var out = JSON.parse(JSON.stringify(CARD_LAYOUT_DEFAULT));
+            try {
+                var saved = JSON.parse(localStorage.getItem(CARD_LAYOUT_KEY) || 'null');
+                if (saved) Object.keys(out).forEach(function(k) { if (sameItems(saved[k], out[k])) out[k] = saved[k].slice(); });
+            } catch (e) {}
+            return out;
+        }
+        function applyCardLayout(layout) {
+            var c = document.querySelector('.container');
+            var cols = layout.cols, isDefault = cols.join() === CARD_LAYOUT_DEFAULT.cols.join();
+            var area = { settings: 'left', upload: 'main', side: 'right' };
+            // three columns: each column keeps its own width rule, only the places change
+            ['--col-1', '--col-2', '--col-3'].forEach(function(p, i) {
+                if (isDefault) c.style.removeProperty(p); else c.style.setProperty(p, 'var(--col-' + area[cols[i]] + ')');
+            });
+            if (isDefault) c.style.removeProperty('--areas3');
+            else c.style.setProperty('--areas3', '"' + cols.map(function(k) { return area[k]; }).join(' ') + '" "' +
+                cols.map(function(k) { return k === 'upload' ? 'info' : area[k]; }).join(' ') + '"');
+            // two columns (900-1199 px, Settings is a page there): upload and the side cards
+            var sideFirst = cols.indexOf('side') < cols.indexOf('upload');
+            if (sideFirst) {
+                c.style.setProperty('--cols2', 'minmax(320px, 400px) minmax(440px, 480px)');
+                c.style.setProperty('--areas2', '"right main" "right info"');
+            } else { c.style.removeProperty('--cols2'); c.style.removeProperty('--areas2'); }
+            var sideIds = { recent: 'recentCard', check: 'checkView', links: 'linksCard' };
+            layout.side.forEach(function(k, i) { document.getElementById(sideIds[k]).style.setProperty('--side-order', String(i)); });
+            var mobileIds = { upload: 'mainCard', recent: 'recentCard', settings: 'settingsCard' };
+            var mobileDefault = layout.mobile.join() === CARD_LAYOUT_DEFAULT.mobile.join();
+            document.body.classList.toggle('arranged-mobile', !mobileDefault);
+            layout.mobile.forEach(function(k, i) { document.getElementById(mobileIds[k]).style.setProperty('--mobile-order', String(i)); });
+        }
+        function saveCardLayout(layout) {
+            var isDefault = JSON.stringify(layout) === JSON.stringify(CARD_LAYOUT_DEFAULT);
+            try { if (isDefault) localStorage.removeItem(CARD_LAYOUT_KEY); else localStorage.setItem(CARD_LAYOUT_KEY, JSON.stringify(layout)); } catch (e) {}
+        }
+        try { applyCardLayout(readCardLayout()); } catch (e) { /* cosmetic: the default arrangement stays */ }
+
         onSwitch('themeSwitch', function(val) {
             if ((val === 'light') !== document.body.classList.contains('light-mode')) els.themeToggle.click();
         });
@@ -188,10 +233,12 @@
             try { localStorage.setItem('tvfs_layout', val); } catch (e) {}
             syncAppearanceSwitches();
         });
-        // back to the default layout (later also card positions)
+        // back to the default layout: normal spacing and the default card arrangement
         document.getElementById('layoutResetBtn').addEventListener('click', function() {
             document.body.classList.remove('compact');
             try { localStorage.removeItem('tvfs_layout'); } catch (e) {}
+            if (window.TVFS_resetCardLayout) window.TVFS_resetCardLayout();
+            else { saveCardLayout(CARD_LAYOUT_DEFAULT); applyCardLayout(readCardLayout()); }
             syncAppearanceSwitches();
         });
         onSwitch('glassSwitch', function(val) {

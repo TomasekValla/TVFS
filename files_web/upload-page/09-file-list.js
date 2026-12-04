@@ -11,6 +11,7 @@
             if (selectedFiles.length === 0) {
                 els.fileListSection.classList.remove('visible');
                 voiceChoiceKeys.clear();
+                aiLevels.clear();
                 return;
             }
             els.fileListSection.classList.add('visible');
@@ -194,6 +195,36 @@
                             sub.appendChild(kind);
                         }
                         item.appendChild(sub);
+                    }
+                    // .md / .txt: a second line with this file's own "Written with AI" level
+                    if (isTextName(f.name)) {
+                        item.classList.add('two-line');
+                        var aiSub = document.createElement('div');
+                        aiSub.className = 'file-row-sub';
+                        var aiLbl = document.createElement('span');
+                        aiLbl.className = 'file-row-sub-label';
+                        aiLbl.textContent = 'Written with AI';
+                        aiSub.appendChild(aiLbl);
+                        var aiKey = voiceKey(f), level = aiLevels.get(aiKey) || 'no';
+                        var aiKind = document.createElement('div');
+                        aiKind.className = 'file-kind';
+                        aiKind.setAttribute('role', 'group');
+                        aiKind.setAttribute('aria-label', (entry.customName + entry.ext) + ' written with AI');
+                        [['no', 'No'], ['partly', 'Partly'], ['fully', 'Fully']].forEach(function(opt) {
+                            var b = document.createElement('button');
+                            b.type = 'button';
+                            b.textContent = opt[1];
+                            var on = opt[0] === level;
+                            b.className = on ? 'active' : '';
+                            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                            b.addEventListener('click', function() {
+                                if (opt[0] === 'no') aiLevels.delete(aiKey); else aiLevels.set(aiKey, opt[0]);
+                                renderFileList();
+                            });
+                            aiKind.appendChild(b);
+                        });
+                        aiSub.appendChild(aiKind);
+                        item.appendChild(aiSub);
                     }
                     els.fileList.appendChild(item);
                 })(i);

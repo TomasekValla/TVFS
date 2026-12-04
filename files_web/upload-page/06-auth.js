@@ -374,7 +374,7 @@
         // ─── Settings sync across devices (opt-in; stored on the server as the "client" setting) ───
         var SYNC_KEYS = ['theme', 'tvfs_glass', 'tvfs_layout', 'tvfs_bg_motion', 'tvfs_autocopy_mode', 'tvfs_autocopy_image_mode',
             'tvfs_autocopy_prefer_tool', 'tvfs_voice_format', 'tvfs_voice_cleanup', 'tvfs_voice_auto', 'tvfs_voice_gain',
-            'tvfs_tvfs_users_only_mode_enabled', 'tvfs_notify', 'tvfs_text_side'];
+            'tvfs_tvfs_users_only_mode_enabled', 'tvfs_notify', 'tvfs_text_side', 'tvfs_card_layout'];
         var SYNC_ON_KEY = 'tvfs_settings_sync';
         function syncOn() { try { return localStorage.getItem(SYNC_ON_KEY) === '1'; } catch (e) { return false; } }
         function settingsSnapshot() {

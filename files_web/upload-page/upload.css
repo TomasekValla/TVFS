@@ -813,8 +813,22 @@
         .ts-sep {}
         .progress-timings { display: flex; gap: 10px; }
 
-        .per-file-progress { display: none; flex-direction: column; gap: 6px; margin-top: 4px; }
+        /* a long batch scrolls inside about 8 rows and follows the file being uploaded */
+        .per-file-progress { display: none; flex-direction: column; gap: 6px; margin-top: 4px; max-height: 152px; overflow-y: auto; overscroll-behavior: contain; }
         .per-file-progress.visible { display: flex; }
+        .per-file-progress.scrolls { padding-right: 6px; }
+        .per-file-progress.scrolls::-webkit-scrollbar { width: 5px; }
+        .per-file-progress.scrolls::-webkit-scrollbar-thumb { background: rgba(140, 140, 160, 0.45); border-radius: 3px; }
+        .per-file-progress.scrolls::-webkit-scrollbar-track { background: transparent; }
+        .per-file-progress.scrolls::-webkit-scrollbar-button { display: none; }
+        @supports not selector(::-webkit-scrollbar) {
+            .per-file-progress.scrolls { scrollbar-width: thin; scrollbar-color: rgba(140, 140, 160, 0.45) transparent; }
+        }
+        /* soft edges where more rows are hidden above / below */
+        .per-file-progress.more-above { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px); }
+        .per-file-progress.more-below { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 18px); mask-image: linear-gradient(to top, transparent 0, #000 18px); }
+        .per-file-progress.more-above.more-below { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%); }
+        .per-file-row { flex-shrink: 0; min-height: 14px; }
 
         /* ============================================================
            UPLOAD PERFORMANCE & STATS CARD (Liquid Glass)
@@ -1408,8 +1422,9 @@
             .container {
                 max-width: none;
                 display: grid;
-                grid-template-columns: minmax(440px, 480px) minmax(320px, 400px);
-                grid-template-areas: "main right" "info right";
+                /* --cols2 / --areas2 / --col-N / --areas3: the card arrangement (Settings > Layout > Arrange cards, 13-arrange.js) */
+                grid-template-columns: var(--cols2, minmax(440px, 480px) minmax(320px, 400px));
+                grid-template-areas: var(--areas2, "main right" "info right");
                 grid-template-rows: auto 1fr;
                 /* side columns further out on wide windows: 24 px at 1200, ~60 at 1600, 128 at 2400 */
                 column-gap: clamp(24px, calc(9vw - 84px), 128px);
@@ -1442,21 +1457,20 @@
         }
         @media (min-width: 1200px) {
             .container {
-                grid-template-columns: minmax(320px, 380px) minmax(440px, 480px) minmax(320px, 400px);
-                grid-template-areas: "left main right" "left info right";
+                --col-left: minmax(320px, 380px); --col-main: minmax(440px, 480px); --col-right: minmax(320px, 400px);
+                grid-template-columns: var(--col-1, var(--col-left)) var(--col-2, var(--col-main)) var(--col-3, var(--col-right));
+                grid-template-areas: var(--areas3, "left main right" "left info right");
             }
             #settingsView { grid-area: left; grid-row: 1 / span 2; display: flex; animation: none; }
             #settingsView [data-view-back] { display: none; }
         }
         /* Text mode with the text field on the right: that column takes the free room (up to 760 px) */
         @media (min-width: 1200px) {
-            body.text-on-side .container { grid-template-columns: minmax(320px, 380px) minmax(440px, 480px) minmax(400px, 760px); }
+            body.text-on-side .container { --col-right: minmax(400px, 760px); }
         }
         /* big screens: a little more room for the side columns; the middle keeps the classic 480 px */
         @media (min-width: 1800px) {
-            .container {
-                grid-template-columns: minmax(340px, 430px) minmax(440px, 480px) minmax(340px, 450px);
-            }
+            .container { --col-left: minmax(340px, 430px); --col-right: minmax(340px, 450px); }
         }
         /* -- Compact layout (Settings > Appearance > Layout): the same cards with less space around and between them -- */
         .layout-reset {
@@ -1604,3 +1618,50 @@
         .light-mode .chk-raw { background: rgba(0,0,0,0.05); }
         @media (max-width: 500px) { .chk-input-row { flex-direction: column; } }
         @media (max-width: 359px) { .chk-grid { grid-template-columns: 1fr; } }
+
+        /* ── Arranged cards (Settings > Layout > Arrange cards; 13-arrange.js sets the order variables) ── */
+        @media (min-width: 900px) {
+            .side-stack > * { order: var(--side-order, 0); }
+            .side-stack > #writeCard { order: -1; }
+        }
+        @media (max-width: 899px) {
+            body.arranged-mobile .container { display: flex; flex-direction: column; gap: 18px; }
+            body.arranged-mobile .container > *, body.arranged-mobile .side-stack > * { order: var(--mobile-order, 9); margin-top: 0 !important; }
+            body.compact.arranged-mobile .container { gap: 10px; }
+        }
+        .arrange-handle { display: none; }
+        body.arranging .arrange-item { outline: 2px dashed rgba(47, 255, 196, 0.55); outline-offset: 5px; cursor: grab; user-select: none; -webkit-user-select: none; }
+        body.arranging .arrange-col.arrange-item { outline-color: rgba(162, 155, 254, 0.7); }
+        body.arranging .side-stack.arrange-item { outline-offset: 10px; }
+        body.arranging .arrange-item { position: relative; }
+        @media (min-width: 900px) { body.arranging .side-stack { position: relative; } }
+        body.arranging .arrange-item.dragging { cursor: grabbing; z-index: 60; outline-style: solid; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); }
+        body.arranging .arrange-item > .arrange-handle {
+            display: flex; align-items: center; gap: 2px; position: absolute; z-index: 6; bottom: -14px; left: 50%; transform: translateX(-50%);
+            padding: 3px 4px 3px 11px; border-radius: 999px; white-space: nowrap; pointer-events: auto; touch-action: none; cursor: grab;
+            background: linear-gradient(135deg, #00b894, #0a8a78); color: #fff; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.02em;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+        }
+        body.arranging .arrange-col.arrange-item > .arrange-handle { top: -15px; bottom: auto; background: linear-gradient(135deg, #6c5ce7, #8455ff); }
+        .arrange-handle .arrange-grip { opacity: 0.75; margin-right: 4px; letter-spacing: -1px; }
+        .arrange-handle button {
+            width: 24px; height: 22px; border: none; border-radius: 999px; cursor: pointer; padding: 0;
+            background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-size: 0.72rem; line-height: 1;
+        }
+        .arrange-handle button:hover { background: rgba(255, 255, 255, 0.32); }
+        .arrange-handle button:disabled { opacity: 0.3; cursor: default; background: rgba(255, 255, 255, 0.08); }
+        .arrange-bar {
+            position: fixed; z-index: 1000; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+            display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 18px; border-radius: 18px; max-width: calc(100vw - 24px);
+            background: rgba(10, 14, 20, 0.92); border: 1px solid var(--glass-border); color: var(--text-main);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5); font-size: 0.8rem; animation: fadeIn 0.25s ease;
+        }
+        body.light-mode .arrange-bar { background: rgba(255, 255, 255, 0.95); }
+        .arrange-bar span { color: var(--text-secondary); }
+        .arrange-bar button {
+            padding: 8px 14px; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 800; white-space: nowrap;
+            background: transparent; border: 1px solid var(--glass-border); color: var(--text-main);
+        }
+        .arrange-bar button.primary { background: linear-gradient(135deg, #6c5ce7, #00b894); border-color: transparent; color: #fff; }
+        @media (max-width: 520px) { .arrange-bar span { display: none; } }
+        .layout-buttons { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -19,6 +19,7 @@ one part without loading the whole page. The HTML markup stays in `upload.html`.
 | `10-upload.js` | the upload itself (standard and chunked) |
 | `11-result.js` | result card, copy buttons, errors, status bar polling, notifications, settings sync |
 | `12-sharing.js` | "Who can open" and the TVFS Users Only upload |
+| `13-arrange.js` | Settings > Layout > Arrange cards: the editor (drag / arrows); the arrangement itself is in `02-views.js` |
 | `background.js` | the animated background canvas |
 
 ## Rules

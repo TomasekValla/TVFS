@@ -1,0 +1,77 @@
+/* TVFS Markdown reader: Obsidian extras (see reader.js). Inlined into reader pages after the base reader styles. */
+.md-body [hidden] { display: none !important; }
+.md-body mark { background: rgba(255, 208, 0, .32); color: inherit; border-radius: 3px; padding: 0 2px; }
+body.light .md-body mark { background: rgba(255, 208, 0, .45); }
+
+/* [[wiki links]] to other notes are not part of the upload: names only; links to a heading here work */
+.md-body .wiki-link { color: var(--accent2); border-bottom: 1px dashed currentColor; }
+.md-body a.wiki-link { color: var(--accent); border-bottom: none; }
+.md-body .wiki-embed { display: inline-block; font-size: .85em; padding: 2px 10px; border: 1px dashed var(--border); border-radius: 6px; opacity: .75; }
+.md-body .wiki-embed::before { content: "Embedded: "; opacity: .7; }
+
+.md-body .tag { display: inline-block; font-size: .85em; line-height: 1.4; padding: 1px 9px; margin: 0 1px; border-radius: 999px;
+    background: rgba(124, 77, 255, .16); color: #b9a3ff; border: 1px solid rgba(124, 77, 255, .3); }
+body.light .md-body .tag { color: #5a32d6; background: rgba(124, 77, 255, .1); }
+
+/* Task lists */
+.md-body li.task { list-style: none; }
+.md-body li.task > input, .md-body li.task > p > input { margin: 0 .5em 0 -1.45em; accent-color: var(--accent); transform: translateY(1px); }
+.md-body li.task.done { opacity: .6; text-decoration: line-through; }
+
+/* Properties (front matter) */
+.md-body .md-props { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0 0 1.6em; font-size: .88em; }
+.md-body .md-props-title { font-weight: 700; opacity: .6; font-size: .8em; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
+.md-body .md-prop { display: flex; gap: 14px; padding: 4px 0; border-top: 1px solid var(--border); }
+.md-body .md-prop:first-of-type { border-top: none; }
+.md-body .md-prop-key { flex: 0 0 32%; max-width: 180px; opacity: .65; overflow-wrap: anywhere; }
+.md-body .md-prop-val { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; }
+.md-body .md-prop-empty { opacity: .4; font-style: italic; }
+
+/* Callouts: colour per kind, like Obsidian's default theme */
+.md-body .callout { --c: 8, 109, 221; margin: 1em 0; padding: .7em 1em; border-radius: 8px;
+    background: rgba(var(--c), .1); border-left: 3px solid rgb(var(--c)); }
+.md-body .callout[data-callout="abstract"], .md-body .callout[data-callout="tip"] { --c: 0, 191, 188; }
+.md-body .callout[data-callout="success"] { --c: 8, 185, 78; }
+.md-body .callout[data-callout="question"], .md-body .callout[data-callout="warning"] { --c: 236, 117, 0; }
+.md-body .callout[data-callout="failure"], .md-body .callout[data-callout="danger"], .md-body .callout[data-callout="bug"] { --c: 233, 49, 71; }
+.md-body .callout[data-callout="example"] { --c: 120, 82, 238; }
+.md-body .callout[data-callout="quote"] { --c: 158, 158, 158; }
+.md-body .callout-title { display: flex; align-items: center; gap: .55em; font-weight: 700; color: rgb(var(--c)); }
+.md-body summary.callout-title { cursor: pointer; list-style: none; user-select: none; }
+.md-body summary.callout-title::-webkit-details-marker { display: none; }
+.md-body .callout-title-inner { flex: 1; min-width: 0; }
+.md-body .callout-title strong, body.light .md-body .callout-title strong { color: inherit; }
+.md-body .callout-icon { flex: 0 0 auto; width: 1.25em; height: 1.25em; border-radius: 50%; display: inline-flex; align-items: center;
+    justify-content: center; font-size: .78em; line-height: 1; background: rgba(var(--c), .2); color: rgb(var(--c)); }
+.md-body .callout-icon::before { content: "i"; font-weight: 800; font-family: Georgia, serif; }
+.md-body .callout[data-callout="note"] .callout-icon::before { content: "\270E"; font-family: inherit; }
+.md-body .callout[data-callout="abstract"] .callout-icon::before { content: "\2261"; font-family: inherit; }
+.md-body .callout[data-callout="todo"] .callout-icon::before { content: "\2610"; font-family: inherit; }
+.md-body .callout[data-callout="tip"] .callout-icon::before { content: "\2605"; font-family: inherit; }
+.md-body .callout[data-callout="success"] .callout-icon::before { content: "\2713"; font-family: inherit; }
+.md-body .callout[data-callout="question"] .callout-icon::before { content: "?"; font-family: inherit; }
+.md-body .callout[data-callout="warning"] .callout-icon::before { content: "!"; font-family: inherit; }
+.md-body .callout[data-callout="failure"] .callout-icon::before { content: "\2715"; font-family: inherit; }
+.md-body .callout[data-callout="danger"] .callout-icon::before { content: "!!"; font-family: inherit; letter-spacing: -.1em; }
+.md-body .callout[data-callout="bug"] .callout-icon::before { content: "\2731"; font-family: inherit; }
+.md-body .callout[data-callout="example"] .callout-icon::before { content: "\2630"; font-family: inherit; }
+.md-body .callout[data-callout="quote"] .callout-icon::before { content: "\201C"; font-family: Georgia, serif; font-size: 1.3em; transform: translateY(.15em); }
+.md-body .callout-fold { width: .5em; height: .5em; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg); transition: transform .18s ease; margin-right: .2em; opacity: .8; }
+.md-body details.callout[open] > summary .callout-fold { transform: rotate(45deg); }
+.md-body .callout-content > :first-child { margin-top: .5em; }
+.md-body .callout-content > :last-child { margin-bottom: 0; }
+.md-body .callout .callout { margin: .7em 0; }
+
+/* Foldable headings: a chevron left of the heading, shown on hover (always faintly on touch screens) */
+.md-body > h1, .md-body > h2, .md-body > h3, .md-body > h4, .md-body > h5, .md-body > h6 { position: relative; }
+.md-body .fold-btn { position: absolute; left: -1.35em; top: 50%; width: 1.1em; height: 1.1em; margin-top: -.55em; padding: 0;
+    border: none; background: none; cursor: pointer; opacity: 0; transition: opacity .15s ease; font-size: .7em; }
+.md-body .fold-btn::before { content: ""; position: absolute; left: 50%; top: 50%; width: .45em; height: .45em; margin: -.32em 0 0 -.25em;
+    border-right: 2px solid var(--fg); border-bottom: 2px solid var(--fg); transform: rotate(45deg); transition: transform .18s ease; }
+.md-body .is-folded > .fold-btn::before { transform: rotate(-45deg); margin: -.25em 0 0 -.32em; }
+.md-body > :hover > .fold-btn, .md-body .fold-btn:focus-visible, .md-body .is-folded > .fold-btn { opacity: .55; }
+.md-body .fold-btn:hover { opacity: 1; }
+.md-body .is-folded::after { content: " \2026"; -webkit-text-fill-color: var(--fg); opacity: .45; font-weight: 400; }
+@media (hover: none) { .md-body .fold-btn { opacity: .3; } }
+@media (max-width: 600px) { .md-body .fold-btn { left: -1.15em; } }

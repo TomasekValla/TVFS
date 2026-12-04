@@ -209,6 +209,10 @@
             var mime  = isMd ? 'text/markdown' : 'text/plain';
             var blob  = new Blob([text], { type: mime });
             var file  = new File([blob], rawName + ext, { type: mime, lastModified: Date.now() });
+            // the Text mode's "written with AI" goes with this file (its own row switch in the list from now on)
+            var aiNow = typeof aiSwitch !== 'undefined' && aiSwitch ? aiSwitch.get() : 'no';
+            if (aiNow === 'partly' || aiNow === 'fully') aiLevels.set(voiceKey(file), aiNow);
+            if (typeof aiSwitch !== 'undefined' && aiSwitch) aiSwitch.set('no');
             addFiles([file]);
             textNameInput.value = '';
             textContentInput.value = '';

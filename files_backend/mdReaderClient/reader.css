@@ -75,3 +75,7 @@ body.light .md-body .tag { color: #5a32d6; background: rgba(124, 77, 255, .1); }
 .md-body .is-folded::after { content: " \2026"; -webkit-text-fill-color: var(--fg); opacity: .45; font-weight: 400; }
 @media (hover: none) { .md-body .fold-btn { opacity: .3; } }
 @media (max-width: 600px) { .md-body .fold-btn { left: -1.15em; } }
+
+/* Mermaid diagrams (drawn in a sandboxed iframe, see reader.js) */
+.md-body .mermaid-box { margin: 1em 0; }
+.md-body .mermaid-box iframe { display: block; height: auto; border: 0; background: transparent; color-scheme: normal; }

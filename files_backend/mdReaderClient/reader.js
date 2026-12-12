@@ -1,9 +1,11 @@
 // TVFS Markdown reader: marked + DOMPurify, plus the Obsidian extras: properties (front matter), callouts (also
-// foldable), foldable headings, ==highlights==, [[wiki links]] and ![[embeds]], %%comments%%, #tags, task lists.
+// foldable), foldable headings, ==highlights==, [[wiki links]] and ![[embeds]], %%comments%%, #tags, task lists,
+// Mermaid diagrams.
 // Inlined into every generated reader page by upload.js; already generated pages are never rewritten.
 // Uploaded Markdown is untrusted: everything added here is built with DOM calls / textContent or goes through
 // DOMPurify, never as raw HTML from the file.
 function renderMd(el, t) {
+    renderMd.diagrams = renderMd.diagrams || 0;
     var tries = 0;
     function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
     function okUrl(u) { var v = String(u || '').replace(/[\u0000- ]/g, ''); return !/^[a-z][a-z0-9+.\-]*:/i.test(v) || /^(https?|mailto):/i.test(v); }
@@ -219,6 +221,73 @@ function renderMd(el, t) {
         return box;
     }
 
+    // ---- Mermaid diagrams: ```mermaid blocks become pictures. The library (~3.5 MB, pinned, integrity-checked) loads
+    // only for documents with a diagram. Mermaid's 'strict' level sanitizes every label (DOMPurify, no click
+    // callbacks / javascript: links); the finished SVG is then shown inside an iframe sandboxed without scripts, so even
+    // a diagram that slipped through could not run code on this origin. (Mermaid's own 'sandbox' level fails to draw in
+    // 11.17.) A diagram Mermaid cannot draw stays as its code block.
+    var MERMAID_SRC = 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js';
+    var MERMAID_SRI = 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2';
+    function diagrams(root) {
+        var codes = root.querySelectorAll('pre > code.language-mermaid');
+        if (!codes.length) return;
+        var items = Array.prototype.map.call(codes, function (code) {
+            var box = make('div', 'mermaid-box');
+            box.hidden = true;
+            code.parentNode.parentNode.insertBefore(box, code.parentNode);
+            return { src: code.textContent, pre: code.parentNode, box: box };
+        });
+        function frameFor(svg) {
+            var el = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+            var vb = String(el.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+            var w = vb[2], h = vb[3];
+            if (!(w > 0 && h > 0)) return null;
+            var f = document.createElement('iframe');
+            f.setAttribute('sandbox', '');
+            f.setAttribute('title', 'Diagram');
+            f.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;overflow:hidden}'
+                + 'svg{display:block;width:100%!important;height:auto!important;max-width:none!important}</style>' + svg;
+            f.style.width = 'min(100%, ' + Math.ceil(w) + 'px)';
+            f.style.aspectRatio = w + ' / ' + h;
+            return f;
+        }
+        var drawn = '';
+        function draw() {
+            var look = document.body.classList.contains('light') ? 'default' : 'dark';
+            if (look === drawn) return;
+            drawn = look;
+            mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: look });
+            items.reduce(function (p, it) {
+                return p.then(function () {
+                    var id = 'tvfs-mmd-' + (++renderMd.diagrams);
+                    return mermaid.render(id, it.src).then(function (r) {
+                        var frame = frameFor(r.svg);
+                        if (!frame) throw new Error('no frame');
+                        it.box.replaceChildren(frame);
+                        it.box.hidden = false;
+                        it.pre.hidden = true;
+                    }).catch(function () {
+                        it.box.hidden = true;
+                        it.pre.hidden = false;
+                        // what Mermaid may leave behind after an error (its measuring box)
+                        ['d' + id, id].forEach(function (x) { var n = document.getElementById(x); if (n && !root.contains(n)) n.remove(); });
+                    });
+                });
+            }, Promise.resolve());
+        }
+        function start() {
+            draw();
+            new MutationObserver(draw).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        }
+        if (typeof mermaid !== 'undefined') { start(); return; }
+        var s = document.createElement('script');
+        s.src = MERMAID_SRC;
+        s.integrity = MERMAID_SRI;
+        s.crossOrigin = 'anonymous';
+        s.onload = function () { if (typeof mermaid !== 'undefined') start(); };
+        document.head.appendChild(s);
+    }
+
     function go() {
         if (typeof marked === 'undefined') {
             if (++tries > 100) { el.textContent = t; return; }
@@ -241,6 +310,7 @@ function renderMd(el, t) {
             headings(el);
             tags(el);
             taskLists(el);
+            diagrams(el);
             if (fm.props) el.insertBefore(properties(fm.props), el.firstChild);
         } catch (e) { /* the plain rendering above stays usable */ }
     }

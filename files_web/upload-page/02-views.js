@@ -25,8 +25,8 @@
         var mainScrollTop = 0;
         var mqDesktop = window.matchMedia('(min-width: 900px)');
         var mqThreeCol = window.matchMedia('(min-width: 1200px)');
-        // wide windows show Settings (1200+) and File Check (900+) all the time: their links only point at them
-        function alwaysShown(v) { return (v === 'settings' && mqThreeCol.matches) || (v === 'check' && mqDesktop.matches); }
+        // a card the arrangement shows (wide windows, or added to the phone feed): its links only point at it
+        function alwaysShown(v) { var el = v && document.getElementById(v + 'View'); return !!el && el.classList.contains('card-on'); }
         // quiet = the page just loaded with this hash: no focus grab
         function pulseCard(v, quiet) {
             var p = document.getElementById(v + 'View');
@@ -124,6 +124,7 @@
             }
             mqs.forEach(function(mq) {
                 var onChange = function() {
+                    try { applyCardLayout(readCardLayout()); } catch (e) {}
                     if (alwaysShown(currentView)) {
                         history.replaceState(null, '', location.pathname + location.search);
                         applyView();
@@ -181,43 +182,113 @@
         syncAppearanceSwitches();
 
         // ============================================================
-        // CARD ARRANGEMENT - the order of the columns (wide windows), of the cards in the right column and of the
-        // cards on phones. Applied here, before the page shows; 13-arrange.js is the editor (drag / arrows).
+        // CARD ARRANGEMENT - every card can go into any column, at any place. The window width decides how many
+        // columns there are (three from 1200 px, two from 900 px, one below); each count keeps its own arrangement
+        // (two columns follow the three-column one until they are arranged themselves). One column is the phone
+        // feed: the cards in the user's order, and Settings and File Check can be added to it as cards.
+        // The cards really move between column elements (a CSS grid cannot stack cards of different heights in
+        // free columns). Applied here before the page shows and whenever the column count changes;
+        // 13-arrange.js is the editor (drag / arrows).
         // ============================================================
         var CARD_LAYOUT_KEY = 'tvfs_card_layout';
-        var CARD_LAYOUT_DEFAULT = { cols: ['settings', 'upload', 'side'], side: ['recent', 'check', 'links'], mobile: ['upload', 'recent', 'settings'] };
-        function sameItems(a, b) { return Array.isArray(a) && a.length === b.length && b.every(function(x) { return a.indexOf(x) >= 0; }); }
+        var CARD_IDS = { upload: 'mainCard', notices: 'settingsCard', settings: 'settingsView', recent: 'recentCard', check: 'checkView', links: 'linksCard' };
+        // what each column count can show (phones have the links in the notices card; Settings is a page at two columns)
+        var CARD_SETS = {
+            three: ['upload', 'notices', 'settings', 'recent', 'check', 'links'],
+            two: ['upload', 'notices', 'recent', 'check', 'links'],
+            feed: ['upload', 'notices', 'settings', 'recent', 'check']
+        };
+        var CARD_LAYOUT_DEFAULT = { v: 2, three: [['settings'], ['upload', 'notices'], ['recent', 'check', 'links']], two: null, feed: ['upload', 'recent', 'notices'] };
+        function cardColumnsValid(cols, set, max) {
+            if (!Array.isArray(cols) || cols.length < 1 || cols.length > max) return false;
+            var seen = [];
+            for (var i = 0; i < cols.length; i++) {
+                if (!Array.isArray(cols[i])) return false;
+                for (var j = 0; j < cols[i].length; j++) {
+                    var k = cols[i][j];
+                    if (set.indexOf(k) < 0 || seen.indexOf(k) >= 0) return false;
+                    seen.push(k);
+                }
+            }
+            return seen.length === set.length;
+        }
         function readCardLayout() {
             var out = JSON.parse(JSON.stringify(CARD_LAYOUT_DEFAULT));
-            try {
-                var saved = JSON.parse(localStorage.getItem(CARD_LAYOUT_KEY) || 'null');
-                if (saved) Object.keys(out).forEach(function(k) { if (sameItems(saved[k], out[k])) out[k] = saved[k].slice(); });
-            } catch (e) {}
+            var saved = null;
+            try { saved = JSON.parse(localStorage.getItem(CARD_LAYOUT_KEY) || 'null'); } catch (e) {}
+            if (!saved || typeof saved !== 'object') return out;
+            if (saved.v === 2) {
+                if (cardColumnsValid(saved.three, CARD_SETS.three, 3)) out.three = saved.three;
+                if (saved.two && cardColumnsValid(saved.two, CARD_SETS.two, 2)) out.two = saved.two;
+                var f = saved.feed;
+                if (Array.isArray(f) && f.indexOf('upload') >= 0 &&
+                    f.every(function(k, i) { return CARD_SETS.feed.indexOf(k) >= 0 && f.indexOf(k) === i; })) out.feed = f;
+                return out;
+            }
+            // the first version only ordered whole columns, the right column's cards and three phone cards
+            var same = function(a, b) { return Array.isArray(a) && a.length === b.length && b.every(function(x) { return a.indexOf(x) >= 0; }); };
+            if (same(saved.cols, ['settings', 'upload', 'side']) && same(saved.side, ['recent', 'check', 'links']))
+                out.three = saved.cols.map(function(k) { return k === 'settings' ? ['settings'] : k === 'upload' ? ['upload', 'notices'] : saved.side.slice(); });
+            if (same(saved.mobile, ['upload', 'recent', 'settings']))
+                out.feed = saved.mobile.map(function(k) { return k === 'settings' ? 'notices' : k; });
             return out;
+        }
+        // Two columns that were not arranged at that width: the three-column arrangement without Settings, with the
+        // two columns beside the upload card's one put together
+        function twoColumnsFrom(three) {
+            var cols = three.map(function(c) { return c.filter(function(k) { return k !== 'settings'; }); })
+                            .filter(function(c) { return c.length; });
+            if (cols.length < 3) return cols;
+            var u = cols.findIndex(function(c) { return c.indexOf('upload') >= 0; });
+            if (u === 0) return [cols[0], cols[1].concat(cols[2])];
+            if (u === 2) return [cols[0].concat(cols[1]), cols[2]];
+            return [cols[1], cols[0].concat(cols[2])];
+        }
+        function cardMode() { return mqThreeCol.matches ? 'three' : mqDesktop.matches ? 'two' : 'feed'; }
+        function cardMaxColumns(mode) { return mode === 'three' ? 3 : mode === 'two' ? 2 : 1; }
+        // The columns of this width (arrays of card keys), copies
+        function cardColumns(layout, mode) {
+            mode = mode || cardMode();
+            var cols = mode === 'three' ? layout.three : mode === 'two' ? (layout.two || twoColumnsFrom(layout.three)) : [layout.feed];
+            return cols.map(function(c) { return c.slice(); });
         }
         function applyCardLayout(layout) {
             var c = document.querySelector('.container');
-            var cols = layout.cols, isDefault = cols.join() === CARD_LAYOUT_DEFAULT.cols.join();
-            var area = { settings: 'left', upload: 'main', side: 'right' };
-            // three columns: each column keeps its own width rule, only the places change
-            ['--col-1', '--col-2', '--col-3'].forEach(function(p, i) {
-                if (isDefault) c.style.removeProperty(p); else c.style.setProperty(p, 'var(--col-' + area[cols[i]] + ')');
+            var mode = cardMode();
+            var cols = cardColumns(layout, mode);
+            // while arranging every column of this width is there (an empty one is a place to drop a card)
+            if (document.body.classList.contains('arranging')) { while (cols.length < cardMaxColumns(mode)) cols.push([]); }
+            else cols = cols.filter(function(col) { return col.length; });
+            var colEls = Array.prototype.slice.call(c.querySelectorAll(':scope > .card-col'));
+            while (colEls.length < cols.length) { var d = document.createElement('div'); d.className = 'card-col'; c.appendChild(d); colEls.push(d); }
+            var park = c.querySelector(':scope > .card-park'); // cards this width does not show (pages, the links on phones)
+            if (!park) { park = document.createElement('div'); park.className = 'card-park'; }
+            var placed = {};
+            cols.forEach(function(col, i) {
+                col.forEach(function(k) { colEls[i].appendChild(document.getElementById(CARD_IDS[k])); placed[k] = true; });
             });
-            if (isDefault) c.style.removeProperty('--areas3');
-            else c.style.setProperty('--areas3', '"' + cols.map(function(k) { return area[k]; }).join(' ') + '" "' +
-                cols.map(function(k) { return k === 'upload' ? 'info' : area[k]; }).join(' ') + '"');
-            // two columns (900-1199 px, Settings is a page there): upload and the side cards
-            var sideFirst = cols.indexOf('side') < cols.indexOf('upload');
-            if (sideFirst) {
-                c.style.setProperty('--cols2', 'minmax(320px, 400px) minmax(440px, 480px)');
-                c.style.setProperty('--areas2', '"right main" "right info"');
-            } else { c.style.removeProperty('--cols2'); c.style.removeProperty('--areas2'); }
-            var sideIds = { recent: 'recentCard', check: 'checkView', links: 'linksCard' };
-            layout.side.forEach(function(k, i) { document.getElementById(sideIds[k]).style.setProperty('--side-order', String(i)); });
-            var mobileIds = { upload: 'mainCard', recent: 'recentCard', settings: 'settingsCard' };
-            var mobileDefault = layout.mobile.join() === CARD_LAYOUT_DEFAULT.mobile.join();
-            document.body.classList.toggle('arranged-mobile', !mobileDefault);
-            layout.mobile.forEach(function(k, i) { document.getElementById(mobileIds[k]).style.setProperty('--mobile-order', String(i)); });
+            // "Your text" (text mode on wide windows) goes on top of the column beside the upload card
+            var u = cols.findIndex(function(col) { return col.indexOf('upload') >= 0; });
+            var w = mode === 'feed' ? -1 : u + 1 < cols.length ? u + 1 : u > 0 ? u - 1 : u;
+            var write = document.getElementById('writeCard');
+            if (w < 0) park.appendChild(write); else colEls[w].insertBefore(write, colEls[w].firstChild);
+            Object.keys(CARD_IDS).forEach(function(k) {
+                var el = document.getElementById(CARD_IDS[k]);
+                el.classList.toggle('card-on', !!placed[k]);
+                if (!placed[k]) park.appendChild(el);
+            });
+            colEls.forEach(function(el, i) {
+                if (i < cols.length) return;
+                while (el.firstChild) park.appendChild(el.firstChild);
+                el.remove();
+            });
+            c.appendChild(park);
+            // a column is as wide as what it holds: the upload card's width, Settings' or the side width
+            c.style.setProperty('--cols', cols.map(function(col, i) {
+                if (col.indexOf('upload') >= 0) return 'var(--w-main)';
+                if (i === w) return 'var(--w-write)';
+                return col.indexOf('settings') >= 0 ? 'var(--w-left)' : 'var(--w-side)';
+            }).join(' '));
         }
         function saveCardLayout(layout) {
             var isDefault = JSON.stringify(layout) === JSON.stringify(CARD_LAYOUT_DEFAULT);

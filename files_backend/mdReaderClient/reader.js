@@ -1,6 +1,7 @@
 // TVFS Markdown reader: marked + DOMPurify, plus the Obsidian extras: properties (front matter), callouts (also
-// foldable), foldable headings, ==highlights==, [[wiki links]] and ![[embeds]], %%comments%%, #tags, task lists,
-// Mermaid diagrams.
+// foldable), foldable headings, ==highlights==, [[wiki links]] and ![[embeds]] (sections and blocks of this note are
+// embedded), %%comments%%, #tags, task lists with custom statuses, footnotes, ^block ids, query blocks, image sizes,
+// Mermaid diagrams, $math$ (KaTeX).
 // Inlined into every generated reader page by upload.js; already generated pages are never rewritten.
 // Uploaded Markdown is untrusted: everything added here is built with DOM calls / textContent or goes through
 // DOMPurify, never as raw HTML from the file.
@@ -30,10 +31,15 @@ function renderMd(el, t) {
         });
         return { props: props.length ? props : null, body: src.slice(m[0].length) };
     }
-    // %%comments%% are hidden in Obsidian's reading view; fenced code blocks keep them
+    // %%comments%% are hidden in Obsidian's reading view; fenced code blocks and `inline code` keep them
     function stripComments(src) {
         var out = [], buf = [], fence = null;
-        function flush() { if (buf.length) { out.push(buf.join('\n').replace(/%%[\s\S]*?%%/g, '')); buf = []; } }
+        function flush() {
+            if (buf.length) {
+                out.push(buf.join('\n').replace(/(`+)[\s\S]*?\1|%%[\s\S]*?%%/g, function (m) { return m.charAt(0) === '`' ? m : ''; }));
+                buf = [];
+            }
+        }
         src.split('\n').forEach(function (line) {
             var f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
             if (fence) { out.push(line); if (f && f[1].charAt(0) === fence.charAt(0) && f[1].length >= fence.length && /^\s*(`{3,}|~{3,})\s*$/.test(line)) fence = null; }
@@ -44,8 +50,71 @@ function renderMd(el, t) {
         return out.join('\n');
     }
 
-    // ---- marked extensions (inline)
+    // ---- marked extensions
+    // Footnotes: [^id] references, [^id]: definitions and ^[inline notes], numbered in the order they are first used.
+    // State of the document being rendered: renderMd.fn (the extensions are registered once, for every document).
+    function fnNumber(key, html) {
+        var st = renderMd.fn;
+        for (var i = 0; i < st.order.length; i++) if (key && st.order[i].key === key) return i + 1;
+        st.order.push({ key: key, html: html });
+        return st.order.length;
+    }
+    function fnRef(n) {
+        var first = !renderMd.fn.seen[n];
+        renderMd.fn.seen[n] = true;
+        return '<sup class="fn-ref"><a href="#fn-' + n + '"' + (first ? ' id="fnref-' + n + '"' : '') + '>' + n + '</a></sup>';
+    }
+    // Math: $inline$ and $$display$$ (Obsidian's rules: no space just inside the dollars, no digit right after the
+    // closing one, never across a `code span`; so "$5 and $10" stays text) are
+    // kept as their TeX source in .math-inline / .math-block and drawn by KaTeX after sanitizing (see math()).
     var extensions = [
+        {
+            name: 'mathBlock', level: 'block',
+            start: function (src) { var m = /(^|\n) {0,3}\$\$/.exec(src); return m ? m.index + m[1].length : undefined; },
+            tokenizer: function (src) {
+                var m = /^ {0,3}\$\$([\s\S]+?)\$\$[ \t]*(?:\n|$)/.exec(src);
+                if (m && m[1].trim()) return { type: 'mathBlock', raw: m[0], tex: m[1].trim() };
+            },
+            renderer: function (tok) { return '<div class="math-block">' + esc(tok.tex) + '</div>\n'; }
+        },
+        {
+            name: 'mathInline', level: 'inline',
+            start: function (src) { var i = src.indexOf('$'); return i < 0 ? undefined : i; },
+            tokenizer: function (src) {
+                var m = /^\$\$([^$]+?)\$\$/.exec(src);
+                if (m && m[1].trim()) return { type: 'mathInline', raw: m[0], tex: m[1].trim(), display: true };
+                m = /^\$(?![\s$])((?:\\.|[^\\$`\n])+?)(?<!\s)\$(?!\d)/.exec(src);
+                if (m) return { type: 'mathInline', raw: m[0], tex: m[1], display: false };
+            },
+            renderer: function (tok) { return '<span class="math-inline' + (tok.display ? ' math-display' : '') + '">' + esc(tok.tex) + '</span>'; }
+        },
+        {
+            name: 'footnoteDef', level: 'block',
+            start: function (src) { var m = /(^|\n) {0,3}\[\^[^\]\s]+\]:/.exec(src); return m ? m.index + m[1].length : undefined; },
+            tokenizer: function (src) {
+                var m = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*([^\n]*(?:\n(?: {2,}|\t)[^\n]*)*)(?:\n|$)/.exec(src);
+                if (m) return { type: 'footnoteDef', raw: m[0], key: m[1], text: m[2].replace(/\n(?: {2,}|\t)/g, '\n') };
+            },
+            renderer: function (tok) { if (!(tok.key in renderMd.fn.defs)) renderMd.fn.defs[tok.key] = tok.text; return ''; }
+        },
+        {
+            name: 'footnoteRef', level: 'inline',
+            start: function (src) { var i = src.indexOf('[^'); return i < 0 ? undefined : i; },
+            tokenizer: function (src) {
+                var m = /^\[\^([^\]\s]+)\]/.exec(src);
+                if (m) return { type: 'footnoteRef', raw: m[0], key: m[1] };
+            },
+            renderer: function (tok) { return fnRef(fnNumber(tok.key, null)); }
+        },
+        {
+            name: 'footnoteInline', level: 'inline',
+            start: function (src) { var i = src.indexOf('^['); return i < 0 ? undefined : i; },
+            tokenizer: function (src) {
+                var m = /^\^\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]/.exec(src);
+                if (m) return { type: 'footnoteInline', raw: m[0], tokens: this.lexer.inlineTokens(m[1]) };
+            },
+            renderer: function (tok) { return fnRef(fnNumber(null, this.parser.parseInline(tok.tokens))); }
+        },
         {
             name: 'mark', level: 'inline',
             start: function (src) { var i = src.indexOf('=='); return i < 0 ? undefined : i; },
@@ -113,6 +182,128 @@ function renderMd(el, t) {
         }
     }
 
+    // ^block-id at the end of a paragraph, list item or callout names that block: the marker is hidden, links and
+    // embeds of [[#^block-id]] find it. A marker on its own line names the block above it.
+    function blockIds(root) {
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), hits = [], n;
+        var re = /(^|\s)\^([A-Za-z0-9-]+)\s*$/;
+        while ((n = walker.nextNode())) {
+            if (re.test(n.nodeValue) && !(n.parentNode.closest && n.parentNode.closest('code,pre,a'))) hits.push(n);
+        }
+        hits.forEach(function (node) {
+            var m = re.exec(node.nodeValue), block = node.parentNode.closest('p,li,td,th,h1,h2,h3,h4,h5,h6');
+            if (!block || !root.contains(block)) return;
+            // only when nothing but line breaks follows the marker inside its block
+            for (var x = node; x && x !== block; x = x.parentNode) {
+                for (var sib = x.nextSibling; sib; sib = sib.nextSibling) if (sib.nodeName !== 'BR' && sib.textContent.trim()) return;
+            }
+            node.nodeValue = node.nodeValue.slice(0, m.index + m[1].length).replace(/\s+$/, '');
+            var target = block;
+            if (block.tagName === 'P' && !block.textContent.trim() && block.previousElementSibling) {
+                target = block.previousElementSibling;
+                block.parentNode.removeChild(block);
+            }
+            var content = target.parentNode;
+            if (content && content.classList && content.classList.contains('callout-content') && content.lastElementChild === target) target = content.parentNode;
+            if (!target.id) target.id = 'b-' + m[2];
+            else target.setAttribute('data-block', m[2]);
+        });
+    }
+    function blockById(root, id) {
+        var el = document.getElementById('b-' + id) || root.querySelector('[data-block="' + id.replace(/[^A-Za-z0-9-]/g, '') + '"]');
+        return el && root.contains(el) ? el : null;
+    }
+
+    // ![[#Heading]] and ![[#^block]] show that part of this note in a box (other notes are not part of the upload)
+    function embeds(root) {
+        var spans = root.querySelectorAll('.wiki-embed');
+        for (var i = 0; i < spans.length; i++) {
+            var span = spans[i], target = span.textContent, hash = target.indexOf('#');
+            if (hash < 0 || target.slice(0, hash).trim()) continue;
+            var sub = target.slice(hash + 1).trim(), parts = [], label = sub;
+            if (sub.charAt(0) === '^') {
+                var b = blockById(root, sub.slice(1));
+                if (b) parts.push(b);
+                label = 'Block ' + sub.slice(1);
+            } else {
+                var all = root.querySelectorAll('h1,h2,h3,h4,h5,h6'), h = null;
+                for (var j = 0; j < all.length && !h; j++) if (all[j].textContent.trim().toLowerCase() === sub.toLowerCase()) h = all[j];
+                if (h && h.parentNode === root) {
+                    var lvl = Number(h.tagName.charAt(1));
+                    parts.push(h);
+                    for (var el = h.nextElementSibling; el; el = el.nextElementSibling) {
+                        var hm = /^H([1-6])$/.exec(el.tagName);
+                        if (hm && Number(hm[1]) <= lvl) break;
+                        parts.push(el);
+                    }
+                }
+            }
+            if (!parts.length || parts.some(function (p) { return p.contains(span); })) continue;
+            var box = make('div', 'md-embed');
+            var head = make('a', 'md-embed-title', label);
+            head.href = '#' + (parts[0].id || '');
+            box.appendChild(head);
+            parts.forEach(function (p) {
+                var c = p.cloneNode(true);
+                // no doubled ids, no second set of fold buttons; a list item stays in a list
+                [c].concat(Array.prototype.slice.call(c.querySelectorAll('[id]'))).forEach(function (e) { e.removeAttribute('id'); });
+                Array.prototype.forEach.call(c.querySelectorAll('.fold-btn'), function (f) { f.parentNode.removeChild(f); });
+                c.hidden = false;
+                if (c.tagName === 'LI') { var ul = make('ul'); ul.appendChild(c); c = ul; }
+                box.appendChild(c);
+            });
+            var host = span.parentNode;
+            if (host.tagName === 'P' && host.textContent.trim() === span.textContent.trim()) host.parentNode.replaceChild(box, host);
+            else host.replaceChild(box, span);
+        }
+    }
+
+    // ```query blocks are Obsidian's embedded searches; they need the vault, so the search itself is shown
+    function queries(root) {
+        var codes = root.querySelectorAll('pre > code.language-query');
+        for (var i = 0; i < codes.length; i++) {
+            var box = make('div', 'md-query');
+            box.appendChild(make('div', 'md-query-title', 'Embedded search'));
+            box.appendChild(make('code', null, codes[i].textContent.trim()));
+            box.appendChild(make('div', 'md-query-note', 'The results appear when this note is opened in Obsidian.'));
+            var pre = codes[i].parentNode;
+            pre.parentNode.replaceChild(box, pre);
+        }
+    }
+
+    // ![alt|200](image) and ![alt|200x100](image): Obsidian's image size
+    function imageSizes(root) {
+        var imgs = root.querySelectorAll('img[alt]');
+        for (var i = 0; i < imgs.length; i++) {
+            var m = /^(.*?)\|(\d{1,4})(?:x(\d{1,4}))?$/.exec(imgs[i].getAttribute('alt'));
+            if (!m) continue;
+            imgs[i].setAttribute('alt', m[1].trim());
+            imgs[i].style.width = m[2] + 'px';
+            if (m[3]) imgs[i].style.height = m[3] + 'px';
+        }
+    }
+
+    // A Copy button on every code block (prompts, commands); text blocks wrap instead of scrolling sideways
+    function codeCopy(root) {
+        var pres = root.querySelectorAll('pre');
+        for (var i = 0; i < pres.length; i++) {
+            var code = pres[i].querySelector('code');
+            if (!code || /language-mermaid/.test(code.className)) continue;
+            if (/language-(text|txt|plain|prompt)\b/.test(code.className)) pres[i].classList.add('wrap');
+            var btn = make('button', 'code-copy', 'Copy');
+            btn.type = 'button';
+            pres[i].appendChild(btn);
+        }
+        root.addEventListener('click', function (e) {
+            var b = e.target.closest && e.target.closest('.code-copy');
+            if (!b || !root.contains(b)) return;
+            var text = b.parentNode.querySelector('code').textContent;
+            var done = function (ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { b.textContent = 'Copy'; }, 1600); };
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+            else done(false);
+        });
+    }
+
     function slug(s) { return 'h-' + (s.toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'section'); }
 
     function headings(root) {
@@ -132,7 +323,8 @@ function renderMd(el, t) {
             var target = links[j].getAttribute('data-target') || '';
             var hash = target.indexOf('#');
             if (hash < 0) continue;
-            var want = byText[target.slice(hash + 1).replace(/^\^/, '').trim().toLowerCase()];
+            var sub = target.slice(hash + 1).trim(), block = sub.charAt(0) === '^' ? blockById(root, sub.slice(1)) : null;
+            var want = block ? block.id : byText[sub.replace(/^\^/, '').toLowerCase()];
             if (!want || (hash > 0 && target.slice(0, hash).trim())) continue;
             var a = make('a', 'wiki-link');
             a.href = '#' + want;
@@ -193,6 +385,29 @@ function renderMd(el, t) {
         });
     }
 
+    // Obsidian's custom task statuses ([/] [-] [>] [!] [?] ...): marked only knows [ ] and [x]
+    var TASK_NAMES = { '/': 'In progress', '-': 'Cancelled', '>': 'Rescheduled', '<': 'Scheduled', '!': 'Important', '?': 'Question',
+        '*': 'Star', '"': 'Quote', 'i': 'Information', 'b': 'Bookmark', 'l': 'Location', 'S': 'Savings', 'I': 'Idea', 'p': 'Pro', 'c': 'Con',
+        'f': 'Fire', 'k': 'Key', 'w': 'Win', 'u': 'Up', 'd': 'Down' };
+    function customTasks(root) {
+        var items = root.querySelectorAll('li');
+        for (var i = 0; i < items.length; i++) {
+            var li = items[i], first = li.firstChild;
+            if (first && first.nodeName === 'P') first = first.firstChild;
+            if (!first || first.nodeType !== 3) continue;
+            var m = /^\[([^\]\sxX])\][ \t]/.exec(first.nodeValue);
+            if (!m) continue;
+            first.nodeValue = first.nodeValue.slice(m[0].length);
+            var mark = make('span', 'task-status', /^[\/-]$/.test(m[1]) ? '' : m[1]);
+            mark.setAttribute('data-status', m[1]);
+            mark.title = TASK_NAMES[m[1]] || 'Status ' + m[1];
+            first.parentNode.insertBefore(mark, first);
+            li.classList.add('task', 'task-custom');
+            li.setAttribute('data-task', m[1]);
+            if (li.parentNode) li.parentNode.classList.add('task-list');
+        }
+    }
+
     function taskLists(root) {
         var boxes = root.querySelectorAll('li > input[type="checkbox"]:first-child, li > p:first-child > input[type="checkbox"]:first-child');
         for (var i = 0; i < boxes.length; i++) {
@@ -213,6 +428,14 @@ function renderMd(el, t) {
             if (!p.values.length) val.appendChild(make('span', 'md-prop-empty', 'Empty'));
             p.values.forEach(function (v) {
                 var isTag = /^(tags?|aliases)$/i.test(p.key);
+                var wiki = !isTag && /^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/.exec(v);
+                if (wiki) {
+                    // a link to another note: its name, like a [[wiki link]] in the text
+                    var w = make('span', 'md-prop-item wiki-link', (wiki[2] || wiki[1]).trim());
+                    w.title = wiki[1].trim();
+                    val.appendChild(w);
+                    return;
+                }
                 val.appendChild(make('span', isTag ? 'tag' : 'md-prop-item', (isTag && /^tags?$/i.test(p.key) && v.charAt(0) !== '#' ? '#' : '') + v));
             });
             row.appendChild(val);
@@ -288,6 +511,45 @@ function renderMd(el, t) {
         document.head.appendChild(s);
     }
 
+    // ---- Math: KaTeX (~270 kB + fonts, pinned, integrity-checked) loads only for documents with math. trust: false
+    // turns off every command that could add links, ids, classes, styles or pictures; maxExpand / maxSize stop
+    // macro bombs and giant boxes. A formula KaTeX cannot read stays as its source, in the error colour.
+    var KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/';
+    var KATEX_JS_SRI = 'sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE';
+    var KATEX_CSS_SRI = 'sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG';
+    function math(root) {
+        // ```math fences too (GitHub's way of writing a display formula)
+        Array.prototype.forEach.call(root.querySelectorAll('pre > code.language-math'), function (code) {
+            var pre = code.parentNode, box = make('div', 'math-block', code.textContent.trim());
+            pre.replaceWith(box);
+        });
+        var nodes = root.querySelectorAll('.math-inline, .math-block');
+        if (!nodes.length) return;
+        function draw() {
+            Array.prototype.forEach.call(nodes, function (n) {
+                var tex = n.textContent;
+                try {
+                    katex.render(tex, n, { displayMode: !n.classList.contains('math-inline') || n.classList.contains('math-display'),
+                        throwOnError: false, trust: false, strict: 'ignore', maxExpand: 1000, maxSize: 50, output: 'htmlAndMathml' });
+                    n.setAttribute('title', tex);
+                } catch (e) { n.textContent = tex; }
+            });
+        }
+        if (typeof katex !== 'undefined') { draw(); return; }
+        var css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = KATEX + 'katex.min.css';
+        css.integrity = KATEX_CSS_SRI;
+        css.crossOrigin = 'anonymous';
+        document.head.appendChild(css);
+        var s = document.createElement('script');
+        s.src = KATEX + 'katex.min.js';
+        s.integrity = KATEX_JS_SRI;
+        s.crossOrigin = 'anonymous';
+        s.onload = function () { if (typeof katex !== 'undefined') draw(); };
+        document.head.appendChild(s);
+    }
+
     function go() {
         if (typeof marked === 'undefined') {
             if (++tries > 100) { el.textContent = t; return; }
@@ -303,13 +565,29 @@ function renderMd(el, t) {
             } });
         }
         var fm = splitFrontMatter(String(t).replace(/^﻿/, ''));
+        renderMd.fn = { order: [], defs: {}, seen: {} };
         var out = marked.parse(stripComments(fm.body));
+        if (renderMd.fn.order.length) {
+            var notes = '';
+            renderMd.fn.order.forEach(function (f, i) {
+                var body = f.html != null ? f.html : (f.key in renderMd.fn.defs ? marked.parseInline(renderMd.fn.defs[f.key]) : '<em>(missing footnote)</em>');
+                notes += '<li id="fn-' + (i + 1) + '">' + body + ' <a href="#fnref-' + (i + 1) + '" class="fn-back" aria-label="Back to the text">↩</a></li>';
+            });
+            out += '<section class="footnotes"><hr><ol>' + notes + '</ol></section>';
+        }
         el.innerHTML = clean ? DOMPurify.sanitize(out) : out;
         try {
             callouts(el);
+            blockIds(el);
             headings(el);
+            embeds(el);
             tags(el);
             taskLists(el);
+            customTasks(el);
+            queries(el);
+            imageSizes(el);
+            math(el);
+            codeCopy(el);
             diagrams(el);
             if (fm.props) el.insertBefore(properties(fm.props), el.firstChild);
         } catch (e) { /* the plain rendering above stays usable */ }

@@ -17,6 +17,48 @@ body.light .md-body .tag { color: #5a32d6; background: rgba(124, 77, 255, .1); }
 .md-body li.task { list-style: none; }
 .md-body li.task > input, .md-body li.task > p > input { margin: 0 .5em 0 -1.45em; accent-color: var(--accent); transform: translateY(1px); }
 .md-body li.task.done { opacity: .6; text-decoration: line-through; }
+/* custom statuses: [/] in progress, [-] cancelled, [>] rescheduled, [!] important, ... (the character is shown) */
+.md-body .task-status { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; margin: 0 .5em 0 -1.45em;
+    border: 1.5px solid var(--accent); border-radius: 3px; font-size: .78em; font-weight: 800; line-height: 1; color: var(--accent);
+    vertical-align: -.1em; box-sizing: content-box; }
+.md-body .task-status[data-status="/"] { background: linear-gradient(135deg, var(--accent) 50%, transparent 50%); }
+.md-body .task-status[data-status="-"] { border-color: currentColor; opacity: .55; }
+.md-body .task-status[data-status="-"]::before { content: ""; width: 70%; height: 1.5px; background: currentColor; }
+.md-body li.task-custom[data-task="-"] { opacity: .55; text-decoration: line-through; }
+.md-body .task-status[data-status="!"] { color: #ff6b6b; border-color: #ff6b6b; }
+.md-body .task-status[data-status="?"] { color: #f0a500; border-color: #f0a500; }
+
+/* Footnotes */
+.md-body .fn-ref { font-size: .72em; line-height: 0; }
+.md-body .fn-ref a { text-decoration: none; padding: 0 1px; }
+.md-body .footnotes { margin-top: 2.4em; font-size: .88em; opacity: .9; }
+.md-body .footnotes hr { margin-bottom: 1.2em; }
+.md-body .fn-back { text-decoration: none; opacity: .7; }
+
+/* ![[#Section]] / ![[#^block]] embeds of this note, ```query``` searches */
+.md-body .md-embed { margin: .8em 0; padding: .4em 1em .6em; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0;
+    background: rgba(127, 127, 127, .07); }
+.md-body .md-embed-title { display: block; font-size: .78em; font-weight: 700; opacity: .7; text-decoration: none; margin: .2em 0 .3em; }
+.md-body .md-embed-title::before { content: "\21B3  "; }
+.md-body .md-embed > :last-child { margin-bottom: 0; }
+.md-body .md-query { margin: 1em 0; padding: .7em 1em; border: 1px dashed var(--border); border-radius: 8px; }
+.md-body .md-query-title { font-size: .78em; font-weight: 700; opacity: .65; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .35em; }
+.md-body .md-query-note { font-size: .8em; opacity: .55; margin-top: .4em; }
+
+/* Copy button on code blocks; plain text blocks (prompts) wrap */
+.md-body pre { position: relative; }
+.md-body pre.wrap, .md-body pre.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-body pre.wrap { padding-right: 64px; }
+.md-body .code-copy { position: absolute; top: 8px; right: 8px; padding: 3px 10px; border-radius: 6px; cursor: pointer; font: inherit;
+    font-size: .72rem; font-weight: 700; color: inherit; background: rgba(127, 127, 127, .18); border: 1px solid var(--border); opacity: .55; }
+.md-body pre:hover .code-copy, .md-body .code-copy:focus-visible { opacity: 1; }
+@media (hover: none) { .md-body .code-copy { opacity: .9; } }
+
+/* HTML that Obsidian allows */
+.md-body kbd { font-family: inherit; font-size: .82em; padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px;
+    background: rgba(127, 127, 127, .1); }
+.md-body details:not(.callout) { margin: 1em 0; padding: .5em 1em; border: 1px solid var(--border); border-radius: 8px; }
+.md-body details:not(.callout) > summary { cursor: pointer; font-weight: 700; }
 
 /* Properties (front matter) */
 .md-body .md-props { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0 0 1.6em; font-size: .88em; }
@@ -79,3 +121,10 @@ body.light .md-body .tag { color: #5a32d6; background: rgba(124, 77, 255, .1); }
 /* Mermaid diagrams (drawn in a sandboxed iframe, see reader.js) */
 .md-body .mermaid-box { margin: 1em 0; }
 .md-body .mermaid-box iframe { display: block; height: auto; border: 0; background: transparent; color-scheme: normal; }
+
+/* Math (KaTeX, see reader.js): the source shows until KaTeX has loaded; wide formulas scroll on their own */
+.md-body .math-block { margin: 1em 0; overflow-x: auto; overflow-y: hidden; text-align: center; padding: .2em 0; }
+.md-body .math-block:not(:has(.katex)), .md-body .math-inline:not(:has(.katex)) { font-family: 'JetBrains Mono', Consolas, monospace; font-size: .9em; opacity: .75; white-space: pre-wrap; }
+.md-body .math-block .katex-display { margin: 0; }
+.md-body .math-inline .katex { font-size: 1.1em; }
+.md-body .math-inline.math-display { display: block; overflow-x: auto; overflow-y: hidden; }

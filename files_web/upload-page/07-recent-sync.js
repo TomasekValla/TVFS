@@ -361,6 +361,31 @@
             return row;
         }
 
+        // A NOT FINISHED card must not outlive its upload. The local record is only cleared when the
+        // browser hears "complete" back, and a phone that sleeps or switches network right then
+        // kept it although the server finished the file ("100% uploaded" next to the done file).
+        // So: a record whose upload the server no longer lists as pending (finished, deleted or
+        // swept) is dropped, and a record without an upload id (small files) is dropped once a
+        // file of the same size finished after it. Returns true when something was dropped.
+        function pruneSettledResumes(pending) {
+            var pendingIds = {};
+            pending.forEach(function(p) { if (p && p.uploadId) pendingIds[p.uploadId] = true; });
+            var finished = loadRecentUploads();
+            var dropped = false;
+            getAllPendingResumes().forEach(function(p) {
+                var d = p.data;
+                // the server caches its pending list for a few seconds: a just started upload may be missing
+                if (Date.now() - d.savedAt < 60 * 1000) return;
+                var gone = d.uploadId ? !pendingIds[d.uploadId] && !ownUploadIds[d.uploadId] : finished.some(function(e) {
+                    return e.size && e.size === d.size && e.uploadedAt >= d.savedAt;
+                });
+                if (gone) {
+                    try { localStorage.removeItem(p.key); dropped = true; } catch (e) {}
+                }
+            });
+            return dropped;
+        }
+
         function renderRecentSection() {
             refreshFileStats();
             var listEl = document.getElementById('recentList');

@@ -8,7 +8,7 @@ one part without loading the whole page. The HTML markup stays in `upload.html`.
 | `upload.css` | all styles of the page |
 | `a11y.js` | switch states for screen readers, dialog focus and Escape |
 | `01-core.js` | service worker, PWA install, share target, constants, cookies, state, element refs, hidden inputs |
-| `02-views.js` | theme, views (#settings, #check), desktop layout, appearance settings |
+| `02-views.js` | theme, views (#settings, #check), desktop layout, the card arrangement (cards placed into columns), appearance settings |
 | `03-file-check.js` | File Check (ffprobe link inspector) |
 | `04-helpers.js` | formatting, resume storage, unfinished uploads, speed visuals, stats engine, reconnect, tri-switch helper |
 | `05-settings.js` | expiry pills, chunk settings, auto copy |
@@ -19,7 +19,7 @@ one part without loading the whole page. The HTML markup stays in `upload.html`.
 | `10-upload.js` | the upload itself (standard and chunked) |
 | `11-result.js` | result card, copy buttons, errors, status bar polling, notifications, settings sync |
 | `12-sharing.js` | "Who can open" and the TVFS Users Only upload |
-| `13-arrange.js` | Settings > Layout > Arrange cards: the editor (drag / arrows); the arrangement itself is in `02-views.js` |
+| `13-arrange.js` | Settings > Layout > Arrange cards: the editor (drag any card into any column, arrows, the phone feed's add / remove); the arrangement itself is in `02-views.js` |
 | `background.js` | the animated background canvas |
 
 ## Rules

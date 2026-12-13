@@ -563,6 +563,10 @@
                     // poll replaced the buttons under the pointer (hover flickered off every 10 s)
                     if (Array.isArray(data.pendingUploads)) {
                         var pendingJson = JSON.stringify(data.pendingUploads);
+                        if (pruneSettledResumes(data.pendingUploads)) {
+                            window.remotePendingUploads = data.pendingUploads;
+                            renderRecentSection();
+                        }
                         if (pendingJson !== window.remotePendingUploadsJson) {
                             window.remotePendingUploadsJson = pendingJson;
                             window.remotePendingUploads = data.pendingUploads;

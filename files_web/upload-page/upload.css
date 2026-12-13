@@ -1405,40 +1405,38 @@
 
         /* ── Views: #settings and #check replace the main cards (same look as the naTiVeFS app pages) ── */
         .view { display: none; }
-        body.view-settings .container > :not(#settingsView),
-        body.view-check .container > :not(.side-stack),
-        body.view-check .side-stack > :not(#checkView) { display: none !important; }
-        .side-stack { display: contents; }
-        #linksCard { display: none; }
+        /* the cards stand in columns (02-views.js places them; one column on phones); cards this width does not
+           show wait in .card-park (Settings / File Check as pages, the links card on phones) */
+        .card-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+        body.compact .card-col { gap: 10px; }
+        .card-park { display: contents; }
+        .card-park > * { display: none; }
+        /* Settings / File Check placed as cards (wide windows, or added to the phone feed) */
+        #settingsView.card-on, #checkView.card-on { display: flex; animation: none; }
+        .card-on [data-view-back] { display: none; }
+        body.view-settings .card-col > :not(#settingsView), body.view-settings .card-park > :not(#settingsView),
+        body.view-check .card-col > :not(#checkView), body.view-check .card-park > :not(#checkView) { display: none !important; }
+        body.view-settings .card-col, body.view-check .card-col { display: contents; }
         body.view-settings #settingsView, body.view-check #checkView { display: flex; animation: fadeIn 0.3s ease; }
         /* short views stay at the top instead of being centred (no jump when results appear) */
         body.view-settings .container, body.view-check .container { margin-top: 0; }
 
         /* -- Desktop layout: cards side by side instead of one phone-width strip --
-           Below 900 px nothing changes (phones, narrow windows). 900+: upload with the links and
-           notices in the middle, Recently uploaded and File Check (always open) on the right.
-           1200+: Settings always visible on the left (full length, scrolls with the page). */
+           Below 900 px one column (phones, narrow windows). 900+: two columns, 1200+: three (Settings is a card
+           there, a page below). Which card stands in which column is the user's arrangement (02-views.js). */
         @media (min-width: 900px) {
             .container {
                 max-width: none;
                 display: grid;
-                /* --cols2 / --areas2 / --col-N / --areas3: the card arrangement (Settings > Layout > Arrange cards, 13-arrange.js) */
-                grid-template-columns: var(--cols2, minmax(440px, 480px) minmax(320px, 400px));
-                grid-template-areas: var(--areas2, "main right" "info right");
-                grid-template-rows: auto 1fr;
+                /* column widths: --cols lists one of these per column, by what the column holds (02-views.js) */
+                --w-main: minmax(440px, 480px); --w-side: minmax(320px, 400px); --w-left: minmax(320px, 380px); --w-write: var(--w-side);
+                grid-template-columns: var(--cols, var(--w-main) var(--w-side));
                 /* side columns further out on wide windows: 24 px at 1200, ~60 at 1600, 128 at 2400 */
                 column-gap: clamp(24px, calc(9vw - 84px), 128px);
                 align-items: start;
                 justify-content: center;
             }
-            #mainCard { grid-area: main; }
-            #settingsCard { grid-area: info; }
-            #settingsView { grid-area: main; grid-row: 1 / span 2; }
-            .side-stack { grid-area: right; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-            #recentCard { margin-top: 0 !important; }
             #recentCard, #checkView { padding: 32px 28px; }
-            #checkView { display: flex; animation: none; }
-            #checkView [data-view-back] { display: none; }
             #checkView .chk-input-row { flex-direction: column; }
             #linksCard { display: flex; padding: 24px 28px; }
             #linksCard .info-cards-row { display: flex; flex-direction: column; gap: 10px; }
@@ -1447,30 +1445,21 @@
             #settingsCard .info-cards-row { display: none; }
             /* three columns of glass: a blur inside an already blurred card looks the same but costs a full extra
                pass per element on every background frame (measured ~25 % less GPU + CPU without) */
-            .container > .glass-card *, .side-stack > .glass-card * { backdrop-filter: none; -webkit-backdrop-filter: none; }
+            .card-col > .glass-card * { backdrop-filter: none; -webkit-backdrop-filter: none; }
             .voice-panel { background: rgba(3, 7, 10, 0.95); }
             .side-panel { padding: 32px 28px; }
             /* Settings as a page (900-1199 px) is one centred column, like before */
-            body.view-settings .container { grid-template-columns: minmax(440px, 560px); grid-template-areas: "main" "info"; }
+            body.view-settings .container, body.view-check .container { grid-template-columns: minmax(440px, 560px); }
             body.view-settings #settingsView { padding: 40px; }
             #settingsView.pulse, #checkView.pulse { animation: panelPulse 0.9s ease; }
         }
-        @media (min-width: 1200px) {
-            .container {
-                --col-left: minmax(320px, 380px); --col-main: minmax(440px, 480px); --col-right: minmax(320px, 400px);
-                grid-template-columns: var(--col-1, var(--col-left)) var(--col-2, var(--col-main)) var(--col-3, var(--col-right));
-                grid-template-areas: var(--areas3, "left main right" "left info right");
-            }
-            #settingsView { grid-area: left; grid-row: 1 / span 2; display: flex; animation: none; }
-            #settingsView [data-view-back] { display: none; }
-        }
         /* Text mode with the text field on the right: that column takes the free room (up to 760 px) */
         @media (min-width: 1200px) {
-            body.text-on-side .container { --col-right: minmax(400px, 760px); }
+            body.text-on-side .container { --w-write: minmax(400px, 760px); }
         }
         /* big screens: a little more room for the side columns; the middle keeps the classic 480 px */
         @media (min-width: 1800px) {
-            .container { --col-left: minmax(340px, 430px); --col-right: minmax(340px, 450px); }
+            .container { --w-left: minmax(340px, 430px); --w-side: minmax(340px, 450px); }
         }
         /* -- Compact layout (Settings > Appearance > Layout): the same cards with less space around and between them -- */
         .layout-reset {
@@ -1480,7 +1469,6 @@
         }
         .layout-reset:hover { color: var(--text-main); border-color: var(--accent-primary); }
         body.compact .glass-card { padding: 24px; gap: 14px; }
-        body.compact #recentCard, body.compact #settingsCard { margin-top: 10px !important; }
         body.compact .brand-card { padding: 14px 18px; }
         body.compact .welcome-card { padding: 14px 18px; }
         body.compact .status-item { padding: 10px 12px; }
@@ -1493,7 +1481,6 @@
         body.compact .info-card { padding: 8px 12px; }
         @media (max-width: 520px) { body.compact .glass-card { padding: 20px 14px; } }
         @media (min-width: 900px) {
-            body.compact .side-stack { gap: 10px; }
             body.compact .side-panel, body.compact #recentCard, body.compact #checkView { padding: 20px 20px; }
             body.compact #linksCard { padding: 16px 20px; }
         }
@@ -1620,21 +1607,16 @@
         @media (max-width: 359px) { .chk-grid { grid-template-columns: 1fr; } }
 
         /* ── Arranged cards (Settings > Layout > Arrange cards; 13-arrange.js sets the order variables) ── */
-        @media (min-width: 900px) {
-            .side-stack > * { order: var(--side-order, 0); }
-            .side-stack > #writeCard { order: -1; }
-        }
-        @media (max-width: 899px) {
-            body.arranged-mobile .container { display: flex; flex-direction: column; gap: 18px; }
-            body.arranged-mobile .container > *, body.arranged-mobile .side-stack > * { order: var(--mobile-order, 9); margin-top: 0 !important; }
-            body.compact.arranged-mobile .container { gap: 10px; }
-        }
         .arrange-handle { display: none; }
         body.arranging .arrange-item { outline: 2px dashed rgba(47, 255, 196, 0.55); outline-offset: 5px; cursor: grab; user-select: none; -webkit-user-select: none; }
-        body.arranging .arrange-col.arrange-item { outline-color: rgba(162, 155, 254, 0.7); }
-        body.arranging .side-stack.arrange-item { outline-offset: 10px; }
         body.arranging .arrange-item { position: relative; }
-        @media (min-width: 900px) { body.arranging .side-stack { position: relative; } }
+        /* an empty column while arranging: a place to drop a card */
+        body.arranging .card-col.card-col-empty {
+            min-height: 200px; border: 2px dashed rgba(162, 155, 254, 0.55); border-radius: 32px;
+            display: flex; align-items: center; justify-content: center;
+        }
+        body.arranging .card-col.card-col-empty::after { content: 'Drop a card here'; color: var(--text-secondary); font-size: 0.8rem; font-weight: 700; }
+        body.arranging .card-col.drop-target { border-color: rgba(47, 255, 196, 0.8); }
         body.arranging .arrange-item.dragging { cursor: grabbing; z-index: 60; outline-style: solid; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); }
         body.arranging .arrange-item > .arrange-handle {
             display: flex; align-items: center; gap: 2px; position: absolute; z-index: 6; bottom: -14px; left: 50%; transform: translateX(-50%);
@@ -1642,7 +1624,6 @@
             background: linear-gradient(135deg, #00b894, #0a8a78); color: #fff; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.02em;
             box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
         }
-        body.arranging .arrange-col.arrange-item > .arrange-handle { top: -15px; bottom: auto; background: linear-gradient(135deg, #6c5ce7, #8455ff); }
         .arrange-handle .arrange-grip { opacity: 0.75; margin-right: 4px; letter-spacing: -1px; }
         .arrange-handle button {
             width: 24px; height: 22px; border: none; border-radius: 999px; cursor: pointer; padding: 0;
@@ -1654,14 +1635,18 @@
             position: fixed; z-index: 1000; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
             display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 18px; border-radius: 18px; max-width: calc(100vw - 24px);
             background: rgba(10, 14, 20, 0.92); border: 1px solid var(--glass-border); color: var(--text-main);
-            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5); font-size: 0.8rem; animation: fadeIn 0.25s ease;
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5); font-size: 0.8rem; animation: arrangeBarIn 0.25s ease;
         }
+        /* its own fade: fadeIn animates transform and would drop the centring while it runs */
+        @keyframes arrangeBarIn { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translateX(-50%); } }
         body.light-mode .arrange-bar { background: rgba(255, 255, 255, 0.95); }
         .arrange-bar span { color: var(--text-secondary); }
         .arrange-bar button {
             padding: 8px 14px; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 800; white-space: nowrap;
             background: transparent; border: 1px solid var(--glass-border); color: var(--text-main);
         }
+        .arrange-bar { flex-wrap: wrap; justify-content: center; width: max-content; } /* left: 50% would halve the room it may take */
+        .arrange-bar button.add { border-style: dashed; color: var(--accent-secondary); }
         .arrange-bar button.primary { background: linear-gradient(135deg, #6c5ce7, #00b894); border-color: transparent; color: #fff; }
         @media (max-width: 520px) { .arrange-bar span { display: none; } }
         .layout-buttons { display: flex; gap: 8px; flex-wrap: wrap; }

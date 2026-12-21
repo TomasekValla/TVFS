@@ -46,6 +46,7 @@ files_backend/moneyGame.js
 files_backend/moneygame/
 files_backend/debug_login.js
 files_backend/speedtest.js
+files_backend/anilist.js
 files_backend/nohup.out
 
 # Osobní/nesouvisející nástroje - frontend

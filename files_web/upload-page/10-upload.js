@@ -18,8 +18,7 @@
             uploadAll();
         });
 
-        // Per-file list of a long batch: it scrolls on its own and keeps the file being uploaded in view.
-        // After the user scrolls it, following pauses for a few seconds so it does not fight them.
+        // Per-file list of a batch (rows: 10b-batch-progress.js): faded edges while it scrolls.
         var perFileUserScrollT = 0;
         var perFileAutoScrolling = false;
         function perFileEdges() {
@@ -46,25 +45,9 @@
             perFileUserScrollT = 0;
             perFileEdges();
         }
-        function perFileFollow(i) {
-            var l = els.perFileProgress;
-            var row = document.getElementById('pf-row-' + i);
-            if (!row || l.scrollHeight <= l.clientHeight + 2) return;
-            if (Date.now() - perFileUserScrollT < 4000) return;
-            // the active row sits in the third line: the faded top edge only covers rows that are done
-            var anchor = row;
-            for (var k = 0; k < 2 && anchor.previousElementSibling; k++) anchor = anchor.previousElementSibling;
-            var top = anchor.getBoundingClientRect().top - l.getBoundingClientRect().top + l.scrollTop;
-            var target = Math.max(0, Math.min(top, l.scrollHeight - l.clientHeight));
-            if (Math.abs(target - l.scrollTop) < 1) return;
-            var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            perFileAutoScrolling = true;
-            l.scrollTo({ top: target, behavior: reduce ? 'auto' : 'smooth' });
-            // browsers without scrollend: stop treating scroll events as ours after the animation
-            setTimeout(function() { perFileAutoScrolling = false; }, 700);
-        }
-
         async function uploadAll() {
+            var sharedNote = document.getElementById('sharedNotice');
+            if (sharedNote) sharedNote.remove();
             var files = selectedFiles.map(function(e) { return e.file; });
             var password = getPassword();
             var expirationMinutes = state.expirationMinutes;
@@ -78,39 +61,8 @@
             var uploadSessionStartT = Date.now();
             UploadStatsEngine.start();
 
-            // Per-file progress bars (for multi-file)
-            if (isMulti) {
-                els.perFileProgress.innerHTML = '';
-                els.perFileProgress.classList.add('visible');
-                for (var p = 0; p < files.length; p++) {
-                    var pfRow = document.createElement('div');
-                    pfRow.className = 'per-file-row';
-                    pfRow.id = 'pf-row-' + p;
-
-                    var pfName = document.createElement('span');
-                    pfName.className = 'per-file-name';
-                    pfName.textContent = files[p].name;
-                    pfName.title = files[p].name;
-
-                    var pfTrack = document.createElement('div');
-                    pfTrack.className = 'per-file-track';
-                    var pfFill = document.createElement('div');
-                    pfFill.className = 'per-file-fill pending';
-                    pfFill.id = 'pf-fill-' + p;
-                    pfTrack.appendChild(pfFill);
-
-                    var pfStatus = document.createElement('span');
-                    pfStatus.className = 'per-file-status';
-                    pfStatus.id = 'pf-status-' + p;
-                    pfStatus.textContent = 'wait';
-
-                    pfRow.appendChild(pfName);
-                    pfRow.appendChild(pfTrack);
-                    pfRow.appendChild(pfStatus);
-                    els.perFileProgress.appendChild(pfRow);
-                }
-                perFileScrollInit();
-            }
+            // A batch: one overall block and a short file list (10b-batch-progress.js)
+            if (isMulti) BatchProgress.start(files);
 
             var batchId = null;
             if (isMulti) {
@@ -130,6 +82,7 @@
                     var d = await r.json();
                     batchId = d.batchId;
                 } catch (e) {
+                    BatchProgress.stop();
                     els.uploadBtn.disabled = false;
                     hideUploadLiveControls();
                     els.progSection.style.display = 'none';
@@ -139,60 +92,56 @@
                 }
             }
 
-            var results = [];
+            // by file index, so a retried file keeps its place in the result
+            var results = new Array(files.length);
             var totalBytesAll = 0;
             for (var t = 0; t < files.length; t++) totalBytesAll += files[t].size;
-            var bytesUploadedSoFar = 0;
 
-            for (var i = 0; i < files.length; i++) {
-                await waitWhilePaused();
-                if (uploadControl.killed) break;
-
-                // Update overall progress header
-                var overallPct = totalBytesAll > 0 ? Math.round((bytesUploadedSoFar / totalBytesAll) * 100) : 0;
-                els.progStatus.textContent = isMulti
-                    ? 'Uploading file ' + (i + 1) + '/' + files.length + ' — overall ' + overallPct + '%'
-                    : 'Uploading...';
-
-                // Mark per-file active
-                var pfFillEl = document.getElementById('pf-fill-' + i);
-                var pfStatusEl = document.getElementById('pf-status-' + i);
-                if (pfFillEl) { pfFillEl.className = 'per-file-fill active'; }
-                if (pfStatusEl) pfStatusEl.textContent = '0%';
-                perFileFollow(i);
-
+            async function sendFile(i) {
+                if (isMulti) BatchProgress.fileStart(i);
+                else els.progStatus.textContent = 'Uploading...';
                 try {
                     var result = await uploadSingleFile(files[i], password, expirationMinutes, batchId, i, files.length, function(filePct, fileBytes) {
-                        // Per-file progress callback
-                        if (pfFillEl) pfFillEl.style.width = filePct + '%';
-                        if (pfStatusEl) pfStatusEl.textContent = Math.round(filePct) + '%';
-
-                        // Overall progress
-                        var overallBytes = bytesUploadedSoFar + fileBytes;
-                        var overall = totalBytesAll > 0 ? (overallBytes / totalBytesAll) * 100 : 0;
-                        els.progFill.style.width = overall + '%';
-                        els.progPct.textContent = Math.round(overall) + '%';
-                        if (isMulti) els.progStatus.textContent = 'Uploading file ' + (i + 1) + '/' + files.length + ' — overall ' + Math.round(overall) + '%';
+                        if (isMulti) { BatchProgress.fileBytes(i, fileBytes); return; }
+                        els.progFill.style.width = filePct + '%';
+                        els.progPct.textContent = Math.round(filePct) + '%';
                     });
-                    results.push(Object.assign({ originalName: files[i].name }, result));
-                    bytesUploadedSoFar += files[i].size;
-
-                    // Mark per-file done
-                    if (pfFillEl) { pfFillEl.className = 'per-file-fill done'; pfFillEl.style.width = '100%'; }
-                    if (pfStatusEl) pfStatusEl.textContent = '✓';
+                    results[i] = Object.assign({ originalName: files[i].name }, result);
+                    if (isMulti) BatchProgress.fileDone(i);
                 } catch (e) {
-                    // Mark per-file failed
-                    if (pfFillEl) { pfFillEl.className = 'per-file-fill failed'; }
-                    if (pfStatusEl) pfStatusEl.textContent = '✗';
-                    results.push({ error: e.message, fileName: files[i].name, originalName: files[i].name });
+                    results[i] = { error: e.message, fileName: files[i].name, originalName: files[i].name };
+                    if (isMulti) BatchProgress.fileFailed(i, e.message);
                 }
-
-                // Once killed, don't bother starting any remaining files in this
-                // batch — each would just round-trip to the server and fail.
-                if (uploadControl.killed) break;
             }
 
-            if (isMulti) {
+            async function sendFiles(list) {
+                for (var k = 0; k < list.length; k++) {
+                    await waitWhilePaused();
+                    // once killed, don't start the rest: each would just round-trip to the server and fail
+                    if (uploadControl.killed) return;
+                    await sendFile(list[k]);
+                    if (uploadControl.killed) return;
+                }
+            }
+
+            await sendFiles(files.map(function(_, k) { return k; }));
+            // failed files can be sent again while the batch is still open
+            while (isMulti && !uploadControl.killed && BatchProgress.failed().length > 0) {
+                if (!(await askRetryFailed(BatchProgress.failed().length))) break;
+                await sendFiles(BatchProgress.failed());
+            }
+            results = results.filter(Boolean);
+
+            if (isMulti && uploadControl.killed) {
+                // a cancelled batch: delete what already reached the server, no batch link
+                results.forEach(function(r) {
+                    if (r && !r.error && r.fileId) {
+                        authedFetch('/api/file/' + encodeURIComponent(r.fileId), { method: 'DELETE' }).catch(function() {});
+                    }
+                });
+                results = [];
+            } else if (isMulti) {
+                BatchProgress.finishing();
                 // Complete batch
                 try {
                     var completeBody = { batchId: batchId };
@@ -211,7 +160,9 @@
                 }
             } else {
                 var single = results[0];
-                if (single.error) {
+                if (!single) {
+                    // cancelled before the file started: nothing to show
+                } else if (single.error) {
                     showError(single.error);
                 } else {
                     try {
@@ -225,6 +176,7 @@
 
             notifyUploadsDone(results);
 
+            BatchProgress.stop();
             els.uploadBtn.disabled = false;
             hideUploadLiveControls();
             els.progSection.style.display = 'none';
@@ -276,6 +228,7 @@
                 if (batchId) formData.append('batchId', batchId);
                 if (isVoiceNote(file)) formData.append('voiceNote', '1');
                 if (wantsAiFlag(file)) formData.append('aiGenerated', wantsAiFlag(file));
+                if (keepLocation()) formData.append('keepLocation', '1');
 
                 var xhr = new XMLHttpRequest();
                 // This single request is left alone by Pause (it always finishes
@@ -296,6 +249,8 @@
                     lastRenderT = nowT;
                     var pct = (e.loaded / e.total) * 100;
                     if (onProgress) onProgress(pct, e.loaded);
+                    // in a batch the overall block owns the labels, the speed and the tab title
+                    if (BatchProgress.active()) return;
 
                     els.progSize.textContent = fmtBytes(e.loaded) + ' / ' + fmtBytes(e.total);
 
@@ -558,6 +513,7 @@
                 if (batchId) initBody.batchId = batchId;
                 if (isVoiceNote(file)) initBody.voiceNote = true;
                 if (wantsAiFlag(file)) initBody.aiGenerated = wantsAiFlag(file);
+                if (keepLocation()) initBody.keepLocation = true;
 
                 var initR = await fetch('/api/upload/init', {
                     method: 'POST',
@@ -685,12 +641,15 @@
                 var smoothBytes = getSmoothedBytes();
                 var filePct = Math.min((smoothBytes / file.size) * 100, 100);
                 if (onProgress) onProgress(filePct, smoothBytes);
+                // in a batch the overall block owns the labels, the speed and the tab title (the speed is still
+                // measured here: the auto chunk plan needs it)
+                var solo = !BatchProgress.active();
 
-                els.progSize.textContent = fmtBytes(smoothBytes) + ' / ' + fmtBytes(file.size);
+                if (solo) els.progSize.textContent = fmtBytes(smoothBytes) + ' / ' + fmtBytes(file.size);
 
                 var elapsed = (Date.now() - startTime) / 1000;
                 var teStr = fmtTime(elapsed);
-                if (els.progElapsed) els.progElapsed.textContent = 'TE: ' + teStr;
+                if (solo && els.progElapsed) els.progElapsed.textContent = 'TE: ' + teStr;
 
                 // Real throughput for THIS session: completed + in-flight bytes,
                 // excluding whatever was already credited from a resumed upload.
@@ -715,9 +674,11 @@
                     peakSpeed = Math.max(peakSpeed, speedMB);
                     var remaining = remainingBytes / speedB;
                     etaStr = isFinite(remaining) && remaining > 0 ? fmtTime(remaining) : '--';
-                    els.progEta.textContent = fmtSpeedMBs(speedMB) + ' • ETA: ' + etaStr;
-                    updateSpeedVisuals(speedMB);
-                    UploadStatsEngine.feedSpeed(speedMB);
+                    if (solo) {
+                        els.progEta.textContent = fmtSpeedMBs(speedMB) + ' • ETA: ' + etaStr;
+                        updateSpeedVisuals(speedMB);
+                        UploadStatsEngine.feedSpeed(speedMB);
+                    }
                     // Settings-card "Currently targeting…" line was easy to
                     // misread as a one-time file-start estimate even though
                     // the actual size/connections were already moving live —
@@ -730,8 +691,8 @@
                         avgBaselineTime = effectiveElapsed;
                         avgBaselineBytes = transferredThisSession;
                     }
-                    if (els.progSpeedMbps) els.progSpeedMbps.textContent = fmtSpeedMbps(speedMB);
-                    if (els.progSpeedAvg) {
+                    if (solo && els.progSpeedMbps) els.progSpeedMbps.textContent = fmtSpeedMbps(speedMB);
+                    if (solo && els.progSpeedAvg) {
                         if (avgBaselineTime !== null && (effectiveElapsed - avgBaselineTime) > 0) {
                             var avgMB = ((transferredThisSession - avgBaselineBytes) / (effectiveElapsed - avgBaselineTime)) / (1024 * 1024);
                             els.progSpeedAvg.textContent = 'AVG: ' + fmtSpeedMBs(avgMB);
@@ -741,10 +702,10 @@
                     }
                 } else {
                     etaStr = 'Calculating…';
-                    els.progEta.textContent = etaStr;
+                    if (solo) els.progEta.textContent = etaStr;
                 }
 
-                document.title = buildTitle({
+                if (solo) document.title = buildTitle({
                     uploading: true,
                     pct: Math.round(filePct),
                     uploadedMB: (smoothBytes/(1024*1024)).toFixed(1),

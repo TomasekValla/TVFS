@@ -7,9 +7,10 @@
     <script>(function(){var c=['#0a8a78','#0d6e62','#00a886','#0aa885','#11998e','#6b2bdb','#3d1690','#7c4dff','#8455ff','#5b21b6'];document.querySelector('#themeColorMeta').setAttribute('content',c[Math.floor(Math.random()*c.length)]);})();</script>
     <meta name="color-scheme" content="dark light">
     <title>TomasekValla Filestream System</title>
+    <script src="/api/instance.js"></script>
     <link rel="icon" type="image/x-icon" href="/icon.png">
     <link rel="manifest" href="/manifest.json?v=0b26918f8c">
-    <link rel="stylesheet" href="/upload-page/upload.css?v=35d4b9da97">
+    <link rel="stylesheet" href="/upload-page/upload.css?v=9b9c236467">
 </head>
 <body>
 
@@ -21,17 +22,23 @@
 
             <div class="welcome-card" id="welcomeCard">
                 <h2>New to TVFS?</h2>
+                <div data-tvfs-only="original">
                 <p>This site is a private and unlisted part of the TomasekValla network. Uploading to the network is only possible with a special access token given only to me and selected people.</p>
                 <p class="subtle">Don't have the access token? If you believe this is a mistake or you were invited, please contact Tomasek.</p>
                 <p class="subtle">Don't have the access token and weren't told about or invited to this service? There is nothing exciting for you to find out and I am kindly asking you to leave.</p>
                 <p class="subtle">You got the access token? Enter it down for the first time and after verifying it is correct, this will be never shown to you again on this device.</p>
+                </div>
+                <div data-tvfs-only="selfhost" hidden>
+                <p data-tvfs="gate"></p>
+                <p class="subtle">Got an account? Log in below; after the first login this note is not shown again on this device.</p>
+                </div>
             </div>
 
             <div class="brand-card">
                 <div class="brand-block">
                     <h1 class="brand-logo">TVFS</h1>
                     <div class="brand-subtitle-wrap" id="brandSubtitleWrap">
-                        <span class="brand-subtitle" id="brandSubtitle">TomasekValla Filestream System</span>
+                        <span class="brand-subtitle" id="brandSubtitle" data-tvfs="name">TomasekValla Filestream System</span>
                         <div class="brand-marquee" id="brandMarquee" aria-hidden="true">
                             <div class="brand-marquee-track" id="brandMarqueeTrack">Sharing uncompressed files easily should be a right, not a perk</div>
                         </div>
@@ -141,6 +148,14 @@
                         <button class="tri-btn" data-val="users" type="button">TVFS users only</button>
                     </div>
                     <span class="expiry-date" id="accessHint">Anyone who has the link can open it.</span>
+                </div>
+                <div class="expiry-section access-section" id="locationSection" style="display:none">
+                    <span class="expiry-label">Location in photos and videos:</span>
+                    <div class="tri-switch" id="locationSwitch">
+                        <button class="tri-btn active" data-val="remove" type="button">Remove</button>
+                        <button class="tri-btn" data-val="keep" type="button">Keep</button>
+                    </div>
+                    <span class="expiry-date" id="locationHint">The GPS position is removed on the server; the camera, time and the rest stay. Videos up to 1 GB.</span>
                 </div>
                 <div id="aiOptionsSlot"></div>
                 <div class="expiry-section access-section" id="aiSection" style="display:none">
@@ -287,7 +302,7 @@
             </div>
             <p class="chk-subtitle">Paste a TVFS link to inspect codec, bitrate, resolution, frame rate and more via ffprobe, or the words and lines of a text file.</p>
             <div class="chk-input-row">
-                <input type="text" id="chkUrlInput" aria-label="Link to check" class="chk-url-input" placeholder="https://tvfs-usercontent.tomasekvalla.cz/files/videos/..." autocomplete="off" spellcheck="false">
+                <input type="text" id="chkUrlInput" aria-label="Link to check" class="chk-url-input" placeholder="https://tvfs-usercontent.tomasekvalla.cz/files/videos/..." data-tvfs-placeholder="content" autocomplete="off" spellcheck="false">
                 <button class="chk-probe-btn" id="chkProbeBtn"><span class="chk-spinner"></span><span id="chkProbeBtnText">Inspect</span></button>
             </div>
             <div class="chk-error" id="chkError"></div>
@@ -326,6 +341,13 @@
                         <span class="info-card-title">Check files</span>
                     </div>
                 </a>
+                <a class="info-card" href="/local.html" id="openLocalCard">
+                    <span class="info-card-icon local-card-icon" aria-hidden="true">📂</span>
+                    <div class="info-card-text">
+                        <span class="info-card-title">Open your own files</span>
+                        <span class="info-card-sub">Stays locally in your browser</span>
+                    </div>
+                </a>
             </div>
         </div>
 
@@ -350,12 +372,19 @@
                         <span class="info-card-title">Check files</span>
                     </div>
                 </a>
+                <a class="info-card open-local-card" href="/local.html">
+                    <span class="info-card-icon local-card-icon" aria-hidden="true">📂</span>
+                    <div class="info-card-text">
+                        <span class="info-card-title">Open your own files</span>
+                        <span class="info-card-sub">Stays locally in your browser</span>
+                    </div>
+                </a>
             </div>
 
             <div class="disclaimer-paragraphs">
-                <p><strong>IMPORTANT NOTICE:</strong> You are uploading files to the publicly accessible internet. Anyone with the link can access them. To protect your privacy, never upload sensitive data and set the expiration date as short as possible. Please note that the site administrator has direct access to all stored files for maintenance and moderation purposes. More information about how we handle your data can be found on our <a href="/privacy" target="_blank">privacy page</a>.</p>
+                <p><strong>IMPORTANT NOTICE:</strong> You are uploading files to the publicly accessible internet. Anyone with the link can access them. To protect your privacy, never upload sensitive data and set the expiration date as short as possible. Please note that the site administrator has direct access to all stored files for maintenance and moderation purposes. More information about how we handle your data can be found on our <a href="/privacy" data-tvfs-href="privacy" target="_blank">privacy page</a>.</p>
                 <p><strong>CONTENT POLICY:</strong> Please do not upload any content that is illegal, copyrighted (piracy), or violates our terms. Doing so puts the platform at risk. If any illegal content is found, it will be immediately deleted, and the user will likely be warned or restricted. Keep in mind that if law enforcement or legal authorities come knocking on our door, we will not hesitate to use and provide all stored metadata against the responsible person. A good rule of thumb: if you wouldn't want to be publicly confronted or held accountable for a file, it does not belong here.</p>
-                <p><strong>DATA COLLECTION NOTICE:</strong> We only collect data that is essential to keep the service functional, stable, and secure. This includes session tokens (so you don't have to log in every time) and your upload history for cross-device syncing. For security reasons, we also automatically log certain metadata for every transaction (including initiated or unfinished uploads). This includes the precise time, expiration date, file details, and network routing information (including your IP address and geographic location data). This data is securely stored for 4 months. It is never shared with third parties, and the site administrator (more details on who that is can be found on the <a href="/privacy" target="_blank">privacy page</a>) does not intentionally inspect it unless a violation occurs. <em>Note on Cloudflare:</em> We use Cloudflare to ensure security and connectivity. They automatically process basic network metadata to protect the site from attacks. You can learn more about how they handle data in their <a href="https://www.cloudflare.com/privacypolicy/" target="_blank">privacy policy</a>.</p>
+                <p><strong>DATA COLLECTION NOTICE:</strong> We only collect data that is essential to keep the service functional, stable, and secure. This includes session tokens (so you don't have to log in every time) and your upload history for cross-device syncing. For security reasons, we also automatically log certain metadata for every transaction (including initiated or unfinished uploads). This includes the precise time, expiration date, file details, and network routing information (including your IP address and geographic location data). This data is securely stored for 4 months. It is never shared with third parties, and the site administrator (more details on who that is can be found on the <a href="/privacy" data-tvfs-href="privacy" target="_blank">privacy page</a>) does not intentionally inspect it unless a violation occurs.<span data-tvfs-only="original"> <em>Note on Cloudflare:</em> We use Cloudflare to ensure security and connectivity. They automatically process basic network metadata to protect the site from attacks. You can learn more about how they handle data in their <a href="https://www.cloudflare.com/privacypolicy/" target="_blank">privacy policy</a>.</span></p>
             </div>
         </div>
         <div class="glass-card view side-panel" id="settingsView">
@@ -617,6 +646,21 @@
         </div>
     </div>
 
+    <!-- "Open your own files": our viewers for a file from the device, nothing uploaded -->
+    <div class="cookie-picker-overlay" id="localOpenOverlay" role="dialog" aria-modal="true" aria-labelledby="localOpenTitle">
+        <div class="cookie-picker-card local-open-card">
+            <h3 id="localOpenTitle">📂 Open your own file</h3>
+            <p>Open a file from this device in the TVFS viewers. 🔒 It stays locally in your browser: nothing is uploaded.</p>
+            <div class="local-open-grid">
+                <a class="cookie-duration-btn" href="/local.html?kind=image" target="_blank" rel="noopener"><span>🖼️</span>Image</a>
+                <a class="cookie-duration-btn" href="/local.html?kind=audio" target="_blank" rel="noopener"><span>🎵</span>Audio</a>
+                <a class="cookie-duration-btn" href="/local.html?kind=video" target="_blank" rel="noopener"><span>🎬</span>Video</a>
+                <a class="cookie-duration-btn" href="/local.html?kind=reader" target="_blank" rel="noopener"><span>📖</span>Reader</a>
+            </div>
+            <button class="cookie-skip-btn" id="localOpenClose">Close</button>
+        </div>
+    </div>
+
     <!-- PWA install nudge — separate modal, shown after cookie picker is dismissed -->
     <div class="cookie-picker-overlay" id="pwaInstallOverlay" role="dialog" aria-modal="true" aria-labelledby="pwaInstallTitle">
         <div class="cookie-picker-card">
@@ -631,18 +675,19 @@
 
     <script src="/tvfs-gate.js"></script>
     <script src="/upload-page/a11y.js?v=6626329078"></script>
-    <script src="/upload-page/01-core.js?v=74de006956"></script>
-    <script src="/upload-page/02-views.js?v=23addabb7f"></script>
-    <script src="/upload-page/03-file-check.js?v=1420a0fe01"></script>
+    <script src="/upload-page/01-core.js?v=2d638cec4e"></script>
+    <script src="/upload-page/02-views.js?v=3052f3745e"></script>
+    <script src="/upload-page/03-file-check.js?v=afb6cda18a"></script>
     <script src="/upload-page/04-helpers.js?v=4ab235fefb"></script>
     <script src="/upload-page/05-settings.js?v=d3567e21d0"></script>
     <script src="/upload-page/06-auth.js?v=cd4400c3a9"></script>
     <script src="/upload-page/07-recent-sync.js?v=baf3262b98"></script>
     <script src="/upload-page/08-files-modes.js?v=5ff5b4f7b8"></script>
-    <script src="/upload-page/09-file-list.js?v=c3868352fc"></script>
-    <script src="/upload-page/10-upload.js?v=a9e7cdd048"></script>
-    <script src="/upload-page/11-result.js?v=64a39497f8"></script>
-    <script src="/upload-page/12-sharing.js?v=f472955ec4"></script>
+    <script src="/upload-page/09-file-list.js?v=5558c7ff81"></script>
+    <script src="/upload-page/10-upload.js?v=87a47f0a91"></script>
+    <script src="/upload-page/10b-batch-progress.js?v=0bcf6a8d59"></script>
+    <script src="/upload-page/11-result.js?v=c4f941b039"></script>
+    <script src="/upload-page/12-sharing.js?v=6e6a3bf6d0"></script>
     <script src="/upload-page/13-arrange.js?v=ad8991eacd"></script>
 
 

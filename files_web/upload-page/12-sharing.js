@@ -49,7 +49,23 @@
             var v = file && isTextName(file.name) ? aiLevels.get(voiceKey(file)) : null;
             return v === 'partly' || v === 'fully' ? v : null;
         }
+        // "Location in photos and videos": shown when a photo or video is selected; Remove is the default every time
+        var locationSwitch = wireTriSwitch('locationSwitch', function (val) {
+            var hint = document.getElementById('locationHint');
+            if (hint) hint.textContent = val === 'keep'
+                ? 'The files keep their GPS position: whoever opens them can see where they were taken.'
+                : 'The GPS position is removed on the server; the camera, time and the rest stay. Videos up to 1 GB.';
+        });
+        function keepLocation() { return !!locationSwitch && locationSwitch.get() === 'keep'; }
+        function updateLocationSection() {
+            var sec = document.getElementById('locationSection');
+            if (!sec) return;
+            var media = state.uploadMode !== 'text' && selectedFiles.some(function (e) { return /^(image|video)\//.test(e.file.type || '') || /\.(jpe?g|heic|heif|avif|webp|png|tiff?|dng|mp4|mov|m4v|3gp)$/i.test(e.file.name || ''); });
+            sec.style.display = media ? '' : 'none';
+        }
+
         function updateAiSection() {
+            updateLocationSection();
             var sec = document.getElementById('aiSection');
             if (!sec) return;
             var text = state.uploadMode === 'text';
@@ -105,7 +121,7 @@
         function buildProtectedStyledLink(link, files) {
             var totalSize = files.reduce(function (sum, f) { return sum + f.size; }, 0);
             var namePart = files.length === 1 ? files[0].name : (files.length + ' files');
-            var label = namePart + ' | ' + fmtBytes(totalSize) + ' | TomasekValla Filestream System Users Exclusive Sharing';
+            var label = namePart + ' | ' + fmtBytes(totalSize) + ' | ' + ((window.TVFS_INSTANCE && window.TVFS_INSTANCE.name) || 'TomasekValla Filestream System') + ' Users Exclusive Sharing';
             return '[' + label + '](' + link + ')';
         }
 

@@ -4,6 +4,14 @@
         // ============================================================
         // FILE CHECK (formerly check.html) — POST /api/probe
         // ============================================================
+        // a link on any host of this TVFS (for the original: old files., the page host tvfs., the content host)
+        function isTvfsLink(text) {
+            var I = window.TVFS_INSTANCE;
+            var hosts = I ? [I.page, I.content].concat(I.original ? ['https://files.tomasekvalla.cz', 'https://tvfs.tomasekvalla.cz', 'https://tvfs-usercontent.tomasekvalla.cz'] : [])
+                : ['https://files.tomasekvalla.cz', 'https://tvfs.tomasekvalla.cz', 'https://tvfs-usercontent.tomasekvalla.cz'];
+            return hosts.some(function(h) { return h && text.indexOf(h + '/') === 0; });
+        }
+
         var chk = {
             input: document.getElementById('chkUrlInput'),
             btn: document.getElementById('chkProbeBtn'),
@@ -54,7 +62,7 @@
             if (currentView !== 'check' || document.activeElement === chk.input) return;
             var text = (e.clipboardData.getData('text/plain') || '').trim();
             // a link on any TVFS host (old files., the page host tvfs. or the content host tvfs-usercontent.)
-            if (/^https:\/\/(files|tvfs|tvfs-usercontent)\.tomasekvalla\.cz\//.test(text)) {
+            if (isTvfsLink(text)) {
                 chk.input.value = text;
                 e.preventDefault();
             }

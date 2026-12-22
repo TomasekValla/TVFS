@@ -9,6 +9,9 @@
             if (typeof updateAiSection === 'function') updateAiSection();
             els.errorDisplay.style.display = 'none';
             if (selectedFiles.length === 0) {
+                // the "shared from another app" note belongs to the files it announced: gone with them
+                var sharedNote = document.getElementById('sharedNotice');
+                if (sharedNote) sharedNote.remove();
                 els.fileListSection.classList.remove('visible');
                 voiceChoiceKeys.clear();
                 aiLevels.clear();
@@ -417,9 +420,14 @@
                 if (uploadControl.killed) return;
                 var wasPaused = uploadControl.paused;
                 setUploadPaused(true);
+                // a batch is all or nothing: cancelling it also deletes the files already uploaded, and no batch link is made
+                var up = BatchProgress.active() ? BatchProgress.uploaded() : null;
                 askToDelete({
                     title: '❌ Cancel upload?',
-                    text: "This will stop the upload. Chunks already sent will be automatically deleted from the server shortly.",
+                    text: up && up.count > 0
+                        ? 'This will stop the upload and delete the ' + (up.count === 1 ? 'file' : up.count + ' files') +
+                          ' already uploaded (' + up.size + '). No batch link will be made.'
+                        : "This will stop the upload. Chunks already sent will be automatically deleted from the server shortly.",
                     shiftKey: e.shiftKey,
                     shiftNote: 'Tip: hold <strong>Shift</strong> next time to cancel immediately, no prompt.'
                 }, function() {

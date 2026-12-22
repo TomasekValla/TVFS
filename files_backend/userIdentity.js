@@ -34,7 +34,7 @@ function timingSafeEqualStr(a, b) {
 const TIERS = [3, 2, 1];
 const flags = () => require('./accountFlags'); // loaded lazily (it uses the data folder)
 const HOST_USERNAME = 'host';
-const TIME_ZONE = 'Europe/Prague';
+const TIME_ZONE = require('./instance').TIME_ZONE; // the host account's day (default Europe/Prague)
 
 function parseUserList(envVal) {
     if (!envVal) return [];

@@ -364,3 +364,18 @@
             syncAppearanceSwitches();
         });
 
+        // "Open your own files": the card opens a picker of our viewers (each opens /local.html in a new tab)
+        (function() {
+            // two copies of the card: the wide layout's side column and the settings card on narrow screens
+            var cards = document.querySelectorAll('#openLocalCard, .open-local-card');
+            var overlay = document.getElementById('localOpenOverlay');
+            if (!cards.length || !overlay) return;
+            function close() { overlay.classList.remove('visible'); }
+            cards.forEach(function(card) {
+                card.addEventListener('click', function(e) { e.preventDefault(); overlay.classList.add('visible'); });
+            });
+            document.getElementById('localOpenClose').addEventListener('click', close);
+            overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+            overlay.querySelectorAll('a').forEach(function(a) { a.addEventListener('click', close); });
+            document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && overlay.classList.contains('visible')) close(); });
+        })();

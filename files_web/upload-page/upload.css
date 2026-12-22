@@ -650,6 +650,7 @@
         #aiSection.in-text .expiry-label { order: 1; font-size: 0.6rem; font-weight: 400; font-style: italic; text-transform: none;
             letter-spacing: 0; color: var(--text-secondary); opacity: 0.6; }
         #aiSection.in-text .expiry-date { display: none; }
+        #locationHint { text-align: center; max-width: 36em; }
         /* set by the paste detection: a short red blink */
         #aiSwitch.auto-flash { animation: aiAutoFlash 1.2s ease-out; }
         @keyframes aiAutoFlash {
@@ -719,6 +720,10 @@
             z-index: 1000; justify-content: center; align-items: center;
         }
         .cookie-picker-overlay.visible { display: flex; }
+        .local-open-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .local-open-grid a { display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; padding: 14px 8px; }
+        .local-open-grid a span { font-size: 1.4rem; }
+        .local-card-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; }
         .cookie-picker-card {
             background: var(--glass-bg); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur));
             border: 1px solid var(--glass-border); border-radius: 24px; padding: 32px;
@@ -1117,6 +1122,29 @@
         .per-file-fill.done { background: var(--status-good); width: 100% !important; }
         .per-file-fill.failed { background: var(--status-bad); }
         .per-file-status { font-size: 0.62rem; color: var(--text-secondary); width: 40px; text-align: right; flex-shrink: 0; }
+        /* multi-file batch (10b-batch-progress.js): one overall block, a short list */
+        .progress-container.batch-mode { gap: 9px; }
+        /* same font sizes as a single-file upload: only the layout differs */
+        .batch-mode .progress-meta { gap: 10px; }
+        .batch-mode .progress-meta b { font-weight: inherit; color: inherit; }
+        .batch-mode .per-file-progress { gap: 7px; max-height: 196px; margin-top: 6px; }
+        .batch-mode .per-file-name { width: auto; flex: 0 1 34%; min-width: 70px; }
+        .batch-mode .per-file-status { width: auto; min-width: 78px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .per-file-row.bp-waiting .per-file-name, .per-file-row.bp-done .per-file-name { opacity: 0.75; }
+        .per-file-row.bp-failed { flex-wrap: wrap; }
+        .per-file-row.bp-failed .per-file-name, .per-file-row.bp-failed .per-file-status { color: var(--status-bad); }
+        .bp-reason { flex-basis: 100%; font-size: 0.66rem; color: var(--status-bad); opacity: 0.85; overflow-wrap: anywhere; }
+        .per-file-fill.proc { width: 100% !important; background: linear-gradient(90deg, var(--glass-border) 0%, var(--status-warn) 50%, var(--glass-border) 100%); background-size: 200% 100%; animation: bp-shimmer 1.2s linear infinite; }
+        @keyframes bp-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+        .per-file-row.bp-fold { justify-content: space-between; font-size: 0.7rem; color: var(--text-secondary); }
+        .bp-fold-btn { background: none; border: none; padding: 0 2px; font: inherit; font-size: 0.66rem; color: var(--text-secondary); opacity: 0.8; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+        .bp-fold-btn:hover { opacity: 1; color: var(--text-main); }
+        @media (pointer: coarse) { .bp-fold-btn { min-height: 44px; min-width: 44px; } .per-file-row.bp-fold { min-height: 44px; } }
+        .bp-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; font-size: 0.78rem; color: var(--status-bad); }
+        .bp-retry span { flex: 1 1 100%; }
+        .bp-retry button { flex: 1 1 0; min-height: 36px; border-radius: 12px; border: 1px solid var(--glass-border); background: var(--glass-bg, transparent); color: var(--text-main); font: inherit; font-weight: 700; cursor: pointer; }
+        .bp-retry .bp-retry-btn { border-color: var(--status-bad); }
+        @media (prefers-reduced-motion: reduce) { .per-file-fill.proc { animation: none; background: var(--status-warn); opacity: 0.6; } }
         @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
 
         .thread-picker { display: flex; flex-direction: column; gap: 6px; }
@@ -1135,6 +1163,10 @@
         }
 
         .copy-pill { display: inline-flex; align-items: center; gap: 8px; background: rgba(47,255,196,0.15); color: var(--accent-secondary); padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; font-weight: 600; cursor: pointer; border: 1px solid transparent; margin: 5px; }
+        .video-player-box { margin-top: 14px; padding: 14px 14px 8px; border-radius: 16px; border: 1px solid rgba(47,255,196,0.25); background: rgba(47,255,196,0.05); }
+        .video-player-box .vpb-head { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-secondary); margin-bottom: 8px; }
+        .video-player-box .vpb-block { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,0.3); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.74rem; line-height: 1.5; color: var(--text-secondary); white-space: pre-wrap; word-break: break-all; text-align: left; }
+        .copy-pill:disabled { opacity: 0.5; cursor: default; }
         .copy-pill:hover { background: rgba(47,255,196,0.25); border-color: var(--accent-secondary); }
         .copy-pill-nudge { animation: copyNudgePulse 1s ease-in-out 3; border-color: var(--accent-secondary); }
         @keyframes copyNudgePulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(47,255,196,0.5); } 50% { box-shadow: 0 0 0 6px rgba(47,255,196,0); } }

@@ -115,7 +115,7 @@
             // gets added later) are ready synchronously in `data` — unlike
             // the file's styled link, which can still be processing
             // server-side — so no polling is needed for this branch.
-            var toolPlain  = (data && (data.mdReaderLink || data.textReaderLink || data.audioPlayerLink)) || null;
+            var toolPlain  = (data && (data.mdReaderLink || data.textReaderLink || data.audioPlayerLink || data.videoPlayerLink)) || null;
             var toolStyled = (data && (data.mdReaderStyledLink || data.textReaderStyledLink || data.audioPlayerStyledLink)) || null;
 
             if (state.autoCopyPreferTool && toolPlain) {
@@ -174,6 +174,7 @@
                                 state.pendingAutoCopyStyled = false;
                                 doAutoCopy(d.styledLink, els.copyStyledBtn);
                             }
+                            if (d.videoPlayerStyledLink) setVideoBlock(d.videoPlayerStyledLink);
                             if (d.thumbnail) {
                                 var list = loadRecentUploads();
                                 var entry = list.find(function(e) { return e.id === fileId; });
@@ -189,6 +190,66 @@
                     })
                     .catch(function() { pollStyledLink(fileId, finalLabel, attempt + 1); });
             }, 1000);
+        }
+
+        // Video: the player page link, and one "Discord block" (named player link + the raw file on its own line,
+        // so chat apps embed the video). The block carries the ffprobe details, so it arrives with the styled link.
+        function showVideoPlayerBox(data) {
+            var box = document.createElement('div');
+            box.id = 'videoPlayerBox';
+            box.className = 'video-player-box';
+
+            var head = document.createElement('div');
+            head.className = 'vpb-head';
+            head.textContent = 'Video player';
+            box.appendChild(head);
+
+            var linkEl = document.createElement('a');
+            linkEl.className = 'link-container';
+            linkEl.href = data.videoPlayerLink;
+            linkEl.target = '_blank';
+            linkEl.rel = 'noopener';
+            linkEl.textContent = '🎬 ' + data.videoPlayerLink;
+            box.appendChild(linkEl);
+
+            var preview = document.createElement('pre');
+            preview.className = 'vpb-block';
+            preview.id = 'videoBlockPreview';
+            preview.textContent = '⏳ Reading the video details…';
+            box.appendChild(preview);
+
+            var row = document.createElement('div');
+            function pill(label, get) {
+                var b = document.createElement('button');
+                b.className = 'copy-pill';
+                b.innerHTML = '<span>' + label + '</span>';
+                b.addEventListener('click', function() {
+                    var text = get();
+                    if (!text) return;
+                    navigator.clipboard.writeText(text).then(function() {
+                        var s = b.querySelector('span');
+                        s.textContent = '\u2705 Copied';
+                        setTimeout(function() { s.textContent = label; }, 1500);
+                    });
+                });
+                row.appendChild(b);
+                return b;
+            }
+            pill('🎬 Copy Player Link', function() { return data.videoPlayerLink; });
+            var blockBtn = pill('✨ Copy Discord Block', function() { return state.videoBlock; });
+            blockBtn.id = 'videoBlockBtn';
+            blockBtn.disabled = true;
+            blockBtn.title = 'The player as a named link, plus a short TVFS Direct link to the video, so Discord embeds it';
+            box.appendChild(row);
+            els.resultButtons.after(box);
+        }
+
+        function setVideoBlock(text) {
+            state.videoBlock = text;
+            var p = document.getElementById('videoBlockPreview');
+            if (p) p.textContent = text;
+            var b = document.getElementById('videoBlockBtn');
+            if (b) b.disabled = false;
         }
 
         function showSingleResult(data) {
@@ -216,6 +277,9 @@
             if (oldTxtReaderBox) oldTxtReaderBox.remove();
             var oldAudioPlayerBox = document.getElementById('audioPlayerBox');
             if (oldAudioPlayerBox) oldAudioPlayerBox.remove();
+            var oldVideoPlayerBox = document.getElementById('videoPlayerBox');
+            if (oldVideoPlayerBox) oldVideoPlayerBox.remove();
+            state.videoBlock = null;
 
             var linkBtnSpan = els.copyLinkBtn.querySelector('span');
             var styledBtnSpan = els.copyStyledBtn.querySelector('span');
@@ -338,6 +402,8 @@
                 els.resultButtons.after(apBox);
             }
 
+            if (data.videoPlayerLink) showVideoPlayerBox(data);
+
             runAutoCopySingle(data);
         }
 
@@ -372,6 +438,9 @@
             if (oldTxtReaderBox) oldTxtReaderBox.remove();
             var oldAudioPlayerBox = document.getElementById('audioPlayerBox');
             if (oldAudioPlayerBox) oldAudioPlayerBox.remove();
+            var oldVideoPlayerBox = document.getElementById('videoPlayerBox');
+            if (oldVideoPlayerBox) oldVideoPlayerBox.remove();
+            state.videoBlock = null;
 
             // Add batch-specific copy buttons right after the link
             var oldBatchBtns = document.getElementById('batchCopyBtns');
@@ -467,12 +536,13 @@
 
                 var playerBtn = document.createElement('button');
                 playerBtn.className = 'batch-file-copy';
-                playerBtn.textContent = '🎵';
-                playerBtn.title = fr.trackBpm ? ('Open audio player (' + fr.trackBpm + ' BPM)') : 'Open audio player';
-                playerBtn.style.display = fr.audioPlayerLink ? '' : 'none';
+                var frPlayer = fr.audioPlayerLink || fr.videoPlayerLink || null;
+                playerBtn.textContent = fr.videoPlayerLink ? '🎬' : '🎵';
+                playerBtn.title = fr.videoPlayerLink ? 'Open video player' : (fr.trackBpm ? ('Open audio player (' + fr.trackBpm + ' BPM)') : 'Open audio player');
+                playerBtn.style.display = frPlayer ? '' : 'none';
                 playerBtn.addEventListener('click', function(e) {
                     e.stopPropagation();
-                    if (fr.audioPlayerLink) window.open(fr.audioPlayerLink, '_blank');
+                    if (frPlayer) window.open(frPlayer, '_blank');
                 });
 
                 row.appendChild(nameEl);
@@ -552,7 +622,8 @@
                     els.storageStatus.innerHTML = '<span class="dot ' + storClass + '"></span> ' + usedStr;
                     state.lastPing = ping;
                     state.lastUsedGB = used.toFixed(2);
-                    updateTitleStatic();
+                    // a running batch keeps its own title (percent and time left)
+                    if (!BatchProgress.active()) updateTitleStatic();
 
                     // Multi-device "recently uploaded" sync — cheap version
                     // check every poll, real fetch only when it changed.

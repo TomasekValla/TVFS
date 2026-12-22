@@ -123,6 +123,8 @@ footer a.made { color: var(--text); text-decoration: none; }
         <button role="tab" data-os="windows" aria-selected="true">Windows</button>
         <button role="tab" data-os="linux" aria-selected="false">Linux</button>
         <button role="tab" data-os="macos" aria-selected="false">macOS</button>
+        <button role="tab" data-os="android" aria-selected="false">Android (Termux)</button>
+        <button role="tab" data-os="headless" aria-selected="false">Servers &amp; AI agents</button>
         <button role="tab" data-os="tuned" aria-selected="false">Build for your PC</button>
       </div>
       <div class="panel" data-os="windows">
@@ -136,6 +138,17 @@ footer a.made { color: var(--text); text-decoration: none; }
       <div class="panel" data-os="macos" hidden>
         <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/TomasekValla/naTiVeFS/main/install/macos.sh | sh</code><button type="button">Copy</button></div>
         <p>Apple Silicon, best effort: built but not yet tried on a real Mac. Audio opens in the browser for now.</p>
+      </div>
+      <div class="panel" data-os="android" hidden>
+        <div class="cmd"><code>pkg install curl</code><button type="button">Copy</button></div>
+        <div class="cmd" style="margin-top:8px"><code>curl -fsSL https://raw.githubusercontent.com/TomasekValla/naTiVeFS/main/install/linux.sh | sh -s -- --headless</code><button type="button">Copy</button></div>
+        <p>The command line client with its full-screen interface, in <a href="https://termux.dev">Termux</a>. No root; it installs into Termux and checks the signature. Then run <code>termux-setup-storage</code> once, so it can upload from and download to the phone's own folders. The smallest build without the interface: <code>--headless-mini</code> instead of <code>--headless</code>.</p>
+      </div>
+      <div class="panel" data-os="headless" hidden>
+        <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/TomasekValla/naTiVeFS/main/install/linux.sh | sh -s -- --headless</code><button type="button">Copy</button></div>
+        <div class="cmd" style="margin-top:8px"><code>curl -fsSL https://raw.githubusercontent.com/TomasekValla/naTiVeFS/main/install/macos.sh | sh -s -- --headless</code><button type="button">Copy</button></div>
+        <div class="cmd" style="margin-top:8px"><code>&amp; ([scriptblock]::Create((irm https://raw.githubusercontent.com/TomasekValla/naTiVeFS/main/install/windows.ps1))) -Headless</code><button type="button">Copy</button></div>
+        <p>Linux, macOS, Windows: only the command line client, for servers, containers, SSH sessions and AI agents. No app, no root or administrator rights, the signature is checked. It comes with a full-screen terminal interface; for the smallest client without it, use <code>--headless-mini</code> (Windows: <code>-HeadlessMini</code>). AI agents start with <code>nativefs-cli --ai-help</code>.</p>
       </div>
       <div class="panel" data-os="tuned" hidden>
         <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/TomasekValla/naTiVeFS/main/install/build-for-this-pc.sh | sh</code><button type="button">Copy</button></div>
@@ -212,7 +225,7 @@ footer a.made { color: var(--text); text-decoration: none; }
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.os); }); });
   var ua = navigator.userAgent;
-  show(/Mac/.test(ua) ? 'macos' : /Linux|X11/.test(ua) ? 'linux' : 'windows');
+  show(/Android/.test(ua) ? 'android' : /iPhone|iPad/.test(ua) ? 'headless' : /Mac/.test(ua) ? 'macos' : /Linux|X11/.test(ua) ? 'linux' : 'windows');
   document.querySelectorAll('.cmd button').forEach(function (b) {
     b.addEventListener('click', function () {
       navigator.clipboard.writeText(b.previousElementSibling.textContent).then(function () {

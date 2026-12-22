@@ -17,6 +17,7 @@ one part without loading the whole page. The HTML markup stays in `upload.html`.
 | `08-files-modes.js` | file selection (drop, paste, browse), upload modes (files, folders, create, text, voice), app bar |
 | `09-file-list.js` | the list of selected files, pause/kill, reset |
 | `10-upload.js` | the upload itself (standard and chunked) |
+| `10b-batch-progress.js` | progress of a multi-file upload: the overall block, the short file list, retry of failed files |
 | `11-result.js` | result card, copy buttons, errors, status bar polling, notifications, settings sync |
 | `12-sharing.js` | "Who can open" and the TVFS Users Only upload |
 | `13-arrange.js` | Settings > Layout > Arrange cards: the editor (drag any card into any column, arrows, the phone feed's add / remove); the arrangement itself is in `02-views.js` |

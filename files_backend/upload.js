@@ -26,7 +26,10 @@ const userSettings = require('./userSettings');
 const stats = require('./stats');
 const paths = require('./paths');
 const publicUrls = require('./publicUrls');
+const instance = require('./instance');
 const textStats = require('./textStats');
+const locationStrip = require('./locationStrip');
+const videoPlayerLib = require('./videoPlayer');
 paths.migrateFromWebRoot();
 stats.backfillFromLogs(paths.LOG_DIR); // once: uploads from before the statistics existed
 
@@ -58,7 +61,7 @@ const tokenKey = token => crypto.createHash('sha256').update(String(token)).dige
 // instead of exiting cleanly. Not worth that risk for the sub-2-second
 // window of session changes it would protect; every create/delete already
 // debounce-saves on its own.
-const SESSIONS_DIR  = path.join(__dirname, 'protected_storage');
+const SESSIONS_DIR  = process.env.TVFS_SESSIONS_DIR || path.join(__dirname, 'protected_storage');
 const SESSIONS_PATH = path.join(SESSIONS_DIR, 'sessions.json');
 const SESSIONS_TMP  = SESSIONS_PATH + '.tmp';
 let sessionsSaveTimer = null;
@@ -146,7 +149,10 @@ function createSession(tier, username, remember) {
 // tomasekvalla.cz can neither set nor read it. Programs (the naTiVeFS app, its video player, the CLI) keep the old
 // name; a browser always sends a User-Agent starting with "Mozilla/", which a page cannot change, so an old-name
 // cookie planted into a browser is ignored.
-const SESSION_COOKIE = '__Host-tvfs_token';
+// A self-hosted copy reached over plain http (TVFS_PUBLIC_URL http://..., e.g. a test on a home network) cannot use
+// Secure cookies, so it gets a plain host-only cookie instead.
+const SECURE_COOKIES = !publicUrls.PAGE.startsWith('http://');
+const SESSION_COOKIE = SECURE_COOKIES ? '__Host-tvfs_token' : 'tvfs_session';
 const LEGACY_SESSION_COOKIE = 'tvfs_token';
 const isBrowser = req => /^Mozilla\//.test((req.get && req.get('user-agent')) || '');
 function sessionToken(req) {
@@ -154,20 +160,20 @@ function sessionToken(req) {
     return c[SESSION_COOKIE] || (isBrowser(req) ? undefined : c[LEGACY_SESSION_COOKIE]) || undefined;
 }
 function clearSessionCookies(res) {
-    res.clearCookie(SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: true });
-    res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: true });
-    res.clearCookie('tvfs_tier', { path: '/', sameSite: 'lax', secure: true });
+    res.clearCookie(SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: SECURE_COOKIES });
+    res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: SECURE_COOKIES });
+    res.clearCookie('tvfs_tier', { path: '/', sameSite: 'lax', secure: SECURE_COOKIES });
 }
 
 function issueLoginCookie(res, tier, username, remember) {
     const sessionToken = createSession(tier, username, remember);
-    const baseOpts = { httpOnly: true, path: '/', sameSite: 'lax', secure: true };
+    const baseOpts = { httpOnly: true, path: '/', sameSite: 'lax', secure: SECURE_COOKIES };
     if (tier === 0) baseOpts.expires = new Date(nextPragueMidnight()); // host: until midnight
     else if (remember) baseOpts.maxAge = SESSION_REMEMBER_MS; // persistent
     // else: no maxAge/expires set at all → true browser-session cookie
     if (isBrowser(res.req)) {
         res.cookie(SESSION_COOKIE, sessionToken, baseOpts);
-        res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: true }); // from before the rename
+        res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', sameSite: 'lax', secure: SECURE_COOKIES }); // from before the rename
     } else {
         res.cookie(LEGACY_SESSION_COOKIE, sessionToken, baseOpts);
     }
@@ -307,9 +313,9 @@ const dirs = {
     batch: path.join(baseDir, 'batch'),
     text: path.join(baseDir, 'text'),
     players: path.join(baseDir, 'players'),
-    chunks: path.join(__dirname, 'temp_chunks'),
+    chunks: process.env.TVFS_CHUNKS_DIR || path.join(__dirname, 'temp_chunks'),
     // single-request uploads land here (not web-served) until login and type are checked
-    incoming: path.join(__dirname, 'temp_chunks', 'incoming')
+    incoming: path.join(process.env.TVFS_CHUNKS_DIR || path.join(__dirname, 'temp_chunks'), 'incoming')
 };
 
 Object.values(dirs).forEach(dir => {
@@ -1396,6 +1402,39 @@ async function maybeCreateAudioPlayer(storedFilename, originalName, mimeType, fi
     return { playerUrl, meta: result.meta, font: result.font, voiceNote: !!result.voiceNote };
 }
 
+// Video player page (registered like the audio player page: isAudioPlayer marks every generated player
+// page, so listings skip it and it expires and is deleted with its video). The probe details are added
+// by schedulePendingStyledLink once ffprobe is done.
+function maybeCreateVideoPlayer(originalName, mimeType, videoUrl, size, expiresAt, ownerKey) {
+    let result;
+    try {
+        result = videoPlayerLib.create(originalName, mimeType, dirs.players, videoUrl, size);
+    } catch (e) {
+        console.error('⚠️  [VIDEO PLAYER] Player page could not be generated:', e.message);
+        return null;
+    }
+    if (!result) return null;
+    const playerUrl = publicUrls.pageUrl(`/files/players/${result.playerFilename}`);
+    const entry = {
+        id: generateFileId(),
+        originalName: result.playerFilename,
+        storedName: result.playerFilename,
+        path: result.playerPath,
+        directory: 'players',
+        size: Buffer.byteLength(result.html),
+        mimeType: 'text/html',
+        category: 'file',
+        uploadedAt: Date.now(),
+        expiresAt,
+        isAudioPlayer: true,
+        isVideoPlayer: true,
+        ownerKey,
+    };
+    registry.files.push(entry);
+    saveRegistry();
+    return { playerUrl, entry, videoUrl, originalName, size };
+}
+
 
 
 // File extensions end up in public links: same ASCII-only rule as the base name (".mp3" stays ".mp3")
@@ -1694,7 +1733,7 @@ function buildStyledLabel(originalName, sizeBytes, category, probe, textStats) {
         parts.push(sizeStr);
     }
 
-    parts.push('TomasekValla Filestream System');
+    parts.push(instance.NAME);
     return parts.join(' | ');
 }
 
@@ -1711,26 +1750,32 @@ const styledLinkOwners = new Map();
 
 // Tier 0 (host) gets no media work: the plain link is ready at once
 function plainStyledLink(fileId, originalName, sizeBytes, link, ownerKey) {
-    styledLinkStore.set(fileId, { ready: true, styledLink: `[${originalName} | ${formatBytes(sizeBytes)} | TomasekValla Filestream System](${link})`, thumbnail: null });
+    styledLinkStore.set(fileId, { ready: true, styledLink: `[${originalName} | ${formatBytes(sizeBytes)} | ${instance.NAME}](${link})`, thumbnail: null });
     styledLinkOwners.set(fileId, ownerKey);
     setTimeout(() => { styledLinkStore.delete(fileId); styledLinkOwners.delete(fileId); }, STYLED_LINK_TTL);
 }
 
-function schedulePendingStyledLink(fileId, originalName, filePath, sizeBytes, category, link, ownerUsername) {
+function schedulePendingStyledLink(fileId, originalName, filePath, sizeBytes, category, link, ownerUsername, video) {
     styledLinkStore.set(fileId, { ready: false, styledLink: null, thumbnail: null });
     styledLinkOwners.set(fileId, ownerUsername ? `user:${ownerUsername}` : null);
     setTimeout(() => { styledLinkStore.delete(fileId); styledLinkOwners.delete(fileId); }, STYLED_LINK_TTL);
 
     (async () => {
         let styledLink;
+        let videoStyled = video ? videoPlayerLib.styledBlock(originalName, video.playerUrl, link, null, sizeBytes) : null;
         try {
             const probe = await probeMedia(filePath, category);
             const textStats = isTextFile(null, originalName) ? await getTextStats(filePath) : null;
             const label = buildStyledLabel(originalName, sizeBytes, category, probe, textStats);
             styledLink = `[${label}](${link})`;
+            if (video) {
+                const bytes = videoPlayerLib.addDetails(video.entry.path, video, probe);
+                if (bytes) { video.entry.size = bytes; saveRegistry(); }
+                videoStyled = videoPlayerLib.styledBlock(originalName, video.playerUrl, link, probe, sizeBytes);
+            }
         } catch (e) {
             // Fall back to the plain label rather than leaving the frontend hanging forever
-            styledLink = `[${originalName} | ${formatBytes(sizeBytes)} | TomasekValla Filestream System](${link})`;
+            styledLink = `[${originalName} | ${formatBytes(sizeBytes)} | ${instance.NAME}](${link})`;
         }
 
         // Thumbnail: only video/image get one; anything else resolves to null fast.
@@ -1752,11 +1797,11 @@ function schedulePendingStyledLink(fileId, originalName, filePath, sizeBytes, ca
             console.error(`⚠️  Thumbnail generation failed for ${fileId} (${originalName}) — continuing without one:`, e.message);
         }
 
-        styledLinkStore.set(fileId, { ready: true, styledLink, thumbnail });
+        styledLinkStore.set(fileId, { ready: true, styledLink, thumbnail, ...(videoStyled ? { videoPlayerStyledLink: videoStyled } : {}) });
     })().catch(e => {
         // Final safety net — this IIFE must never reject unhandled.
         console.error(`⚠️  schedulePendingStyledLink failed for ${fileId} (${originalName}):`, e && e.message);
-        styledLinkStore.set(fileId, { ready: true, styledLink: `[${originalName} | ${formatBytes(sizeBytes)} | TomasekValla Filestream System](${link})`, thumbnail: null });
+        styledLinkStore.set(fileId, { ready: true, styledLink: `[${originalName} | ${formatBytes(sizeBytes)} | ${instance.NAME}](${link})`, thumbnail: null });
     });
 }
 
@@ -2060,7 +2105,7 @@ function removeFile(file, reason) {
     }
     thumbnails.deleteThumbnail(file.id);
     // Generated reader/player pages; older uploads may share one page, keep it while another file links to it
-    const pageDirs = { textReaderLink: dirs.text, mdReaderLink: dirs.text, audioPlayerLink: dirs.players };
+    const pageDirs = { textReaderLink: dirs.text, mdReaderLink: dirs.text, audioPlayerLink: dirs.players, videoPlayerLink: dirs.players };
     for (const [linkField, pageDir] of Object.entries(pageDirs)) {
         if (!file[linkField]) continue;
         if (registry.files.some(f => f !== file && f[linkField] === file[linkField])) continue;
@@ -2133,7 +2178,7 @@ router.post('/file/:id/keep-max', (req, res) => {
         file.expiresAt = target;
         for (const f of registry.files) {
             // its reader / player pages live as long as the file
-            if (f !== file && (f.path && [file.textReaderLink, file.mdReaderLink, file.audioPlayerLink].some(l => l && l.endsWith('/' + f.storedName)))) f.expiresAt = target;
+            if (f !== file && (f.path && [file.textReaderLink, file.mdReaderLink, file.audioPlayerLink, file.videoPlayerLink].some(l => l && l.endsWith('/' + f.storedName)))) f.expiresAt = target;
         }
         saveRegistry();
         if (auth.username && !auth.isHost) userSync.patchEntry(auth.username, file.id, { expiresAt: target });
@@ -2185,7 +2230,7 @@ function fileForLinkPath(linkPath) {
     if (!entry) return null;
     if (entry.isTextReader || entry.isMdReader || entry.isAudioPlayer) {
         const tail = '/' + entry.storedName;
-        return registry.files.find(f => [f.textReaderLink, f.mdReaderLink, f.audioPlayerLink].some(l => l && l.endsWith(tail))) || entry;
+        return registry.files.find(f => [f.textReaderLink, f.mdReaderLink, f.audioPlayerLink, f.videoPlayerLink].some(l => l && l.endsWith(tail))) || entry;
     }
     return entry;
 }
@@ -2331,6 +2376,35 @@ router.post('/admin/user/:codename', requireAdmin, (req, res) => {
 // Polled by the frontend while ffprobe metadata (bitrate/fps/resolution/…) is
 // still being computed in the background, right after upload completion.
 
+// ─── GET /api/local-viewer/:kind ─────────────────────────────────────────────
+// The same player and reader pages, as templates for a file the visitor opens from their own disk
+// (www/local.html fills in a blob: URL and the name; nothing is uploaded). No app offer there.
+const LOCAL_VIEWER_KINDS = ['video', 'audio', 'md', 'text'];
+const localViewerCache = new Map();
+function localViewerTemplate(kind) {
+    if (localViewerCache.has(kind)) return localViewerCache.get(kind);
+    const url = '__TVFS_LOCAL_URL__', name = '__TVFS_LOCAL_NAME__';
+    let html;
+    if (kind === 'video') html = videoPlayerLib.buildHtml({ videoUrl: url, originalName: name, meta: {}, size: 0, backUrl: '/local.html?kind=video' });
+    else if (kind === 'audio') html = audioPlayerLib.generateAudioPlayerHtml(url, name, { codec: null, bitrateKbps: null, sampleRateHz: null, channels: null, durationSec: null, bpm: null, lufs: null }, '/local.html?kind=audio');
+    else if (kind === 'md') html = generateMdReaderHtml(url, name);
+    else html = generateTextReaderHtml(url, name);
+    html = html.split(appOffer.html({ audio: kind === 'audio' })).join('');
+    localViewerCache.set(kind, html);
+    return html;
+}
+router.get('/local-viewer/:kind', (req, res) => {
+    const kind = req.params.kind;
+    if (!LOCAL_VIEWER_KINDS.includes(kind)) return res.status(404).json({ error: 'Unknown viewer' });
+    try {
+        res.set('Cache-Control', 'no-cache');
+        res.type('text/plain').send(localViewerTemplate(kind));
+    } catch (e) {
+        console.error('⚠️  [LOCAL VIEWER] template failed:', e.message);
+        res.status(500).json({ error: 'Viewer not available' });
+    }
+});
+
 router.get('/upload/styled-link/:fileId', (req, res) => {
     const auth = authenticateRequest(req);
     if (!auth.valid) return res.status(403).json({ error: 'Unauthorized' });
@@ -2405,7 +2479,7 @@ function ownBatch(batchId, auth) {
 }
 
 router.post('/upload/init', rateLimit({ windowMs: 60 * 1000, max: 20, keyPrefix: 'init:' }), (req, res) => {
-    const { fileSize, totalChunks, uploadMode, expirationMinutes, batchId, voiceNote, aiGenerated } = req.body || {};
+    const { fileSize, totalChunks, uploadMode, expirationMinutes, batchId, voiceNote, aiGenerated, keepLocation } = req.body || {};
 
     const auth = authenticateRequest(req);
     if (!auth.valid) {
@@ -2453,6 +2527,7 @@ router.post('/upload/init', rateLimit({ windowMs: 60 * 1000, max: 20, keyPrefix:
             batchId: batchCheck.batch ? batchCheck.batch.id : null,
             ...(wantsVoiceNote(voiceNote, mimeType) ? { voiceNote: true } : {}),
             ...(wantsAiFlag(aiGenerated) ? { aiGenerated: wantsAiFlag(aiGenerated) } : {}),
+            ...(locationStrip.wantsKeep(keepLocation) ? { keepLocation: true } : {}),
             ownerKey: auth.ownerKey,
             ownerTier: auth.tier
     };
@@ -2760,13 +2835,16 @@ router.post('/upload/complete', async (req, res) => {
         const expMinutes = (expirationMinutes && limits.effectiveExpiryMinutes(auth.tier, manifest.fileSize, expirationMinutes)) || manifest.expirationMinutes || limits.effectiveExpiryMinutes(auth.tier, manifest.fileSize, null);
         const expiresAt = Date.now() + (expMinutes * 60 * 1000);
 
+        // the GPS location goes before the link is handed out (photos now, videos in a queue)
+        locationStrip.afterUpload(finalPath, getFileType(manifest.mimeType), manifest.filename, manifest.keepLocation === true);
+
         // Register in file registry
         const fileId = generateFileId();
         const textReaderLink = maybeCreateTextReader(finalFilename, manifest.filename, manifest.mimeType, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(manifest.aiGenerated));
         // readers name the counts in their styled link: "· 1,234 words · 56 lines · 7,890 characters"
         const readerCounts = (textReaderLink || null) && textStats.linkSuffix(textStats.forFile(finalPath, manifest.filename));
         const textReaderStyledLink = textReaderLink
-            ? `[${manifest.filename} - TomasekValla Filestream System Reader${readerCounts}](${textReaderLink})`
+            ? `[${manifest.filename} - ${instance.NAME} Reader${readerCounts}](${textReaderLink})`
             : null;
         const mdReaderLink = maybeCreateMdReader(finalFilename, manifest.filename, manifest.mimeType, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(manifest.aiGenerated));
         const mdReaderStyledLink = mdReaderLink
@@ -2781,6 +2859,9 @@ router.post('/upload/complete', async (req, res) => {
             : null;
         // the flag counts only if the server accepted it (real audio, short enough)
         const isVoiceNote = manifest.voiceNote === true && (!audioPlayerResult || audioPlayerResult.voiceNote);
+        const videoPlayer = (getFileType(manifest.mimeType) === 'video' && !auth.isHost)
+            ? maybeCreateVideoPlayer(manifest.filename, manifest.mimeType, link, finalStats.size, expiresAt, auth.ownerKey)
+            : null;
         registry.files.push({
             id: fileId,
             originalName: manifest.filename,
@@ -2796,6 +2877,7 @@ router.post('/upload/complete', async (req, res) => {
                             textReaderLink: textReaderLink || null,
                             mdReaderLink: mdReaderLink || null,
                             audioPlayerLink: audioPlayerLink || null,
+                            ...(videoPlayer ? { videoPlayerLink: videoPlayer.playerUrl } : {}),
                             trackBpm: audioPlayerResult ? audioPlayerResult.meta.bpm : null,
                             ...(isVoiceNote ? { voiceNote: true } : {}),
                             ownerKey: auth.ownerKey || manifest.ownerKey || null,
@@ -2824,7 +2906,7 @@ router.post('/upload/complete', async (req, res) => {
         console.log(`✅ [CHUNKED UPLOAD COMPLETE] ${finalFilename} (${(finalStats.size / 1024 / 1024).toFixed(2)} MB, expires: ${new Date(expiresAt).toISOString()})`);
 
         if (auth.isHost) plainStyledLink(fileId, manifest.filename, finalStats.size, link, auth.ownerKey);
-        else schedulePendingStyledLink(fileId, manifest.filename, finalPath, finalStats.size, getFileType(manifest.mimeType), link, auth.username);
+        else schedulePendingStyledLink(fileId, manifest.filename, finalPath, finalStats.size, getFileType(manifest.mimeType), link, auth.username, videoPlayer);
 
         if (auth.username && !auth.isHost) {
             userSync.recordUpload(auth.username, {
@@ -2854,6 +2936,7 @@ router.post('/upload/complete', async (req, res) => {
                  mdReaderStyledLink: mdReaderStyledLink || null,
                  audioPlayerLink: audioPlayerLink || null,
                  audioPlayerStyledLink: audioPlayerStyledLink || null,
+                 videoPlayerLink: videoPlayer ? videoPlayer.playerUrl : null,
                  trackBpm: audioPlayerResult ? audioPlayerResult.meta.bpm : null,
                  ...(isVoiceNote ? { voiceNote: true } : {}),
                  thumbnailPending: true
@@ -2956,10 +3039,10 @@ router.post('/upload/batch/complete', async (req, res) => {
         const size = formatBytes(f.size);
         const safeName = escapeHtml(f.originalName);
         // Files that got a player or reader page open there with one click (the name still links the raw file)
-        const toolLink = f.audioPlayerLink || f.mdReaderLink || f.textReaderLink;
-        const toolLabel = f.audioPlayerLink ? 'Play' : 'Read';
+        const toolLink = f.audioPlayerLink || f.videoPlayerLink || f.mdReaderLink || f.textReaderLink;
+        const toolLabel = (f.audioPlayerLink || f.videoPlayerLink) ? 'Play' : 'Read';
         const toolButton = toolLink
-            ? `<a href="${escapeHtml(toolLink)}" target="_blank" class="file-open" title="Open in the ${f.audioPlayerLink ? 'player' : 'reader'}">${toolLabel}</a>`
+            ? `<a href="${escapeHtml(toolLink)}" target="_blank" class="file-open" title="Open in the ${(f.audioPlayerLink || f.videoPlayerLink) ? 'player' : 'reader'}">${toolLabel}</a>`
             : '';
         return `        <div class="file-row">
         <a href="${escapeHtml(url)}" target="_blank" class="file-name" title="${safeName}">${safeName}</a>
@@ -2987,7 +3070,7 @@ router.post('/upload/batch/complete', async (req, res) => {
     }));
 
     const landingPageUrl = publicUrls.pageUrl(`/files/batch/${batchId}.html`);
-    const batchStyledLink = `[${batchFiles.length} Files (${totalSize}) - TomasekValla Filestream System](${landingPageUrl})`;
+    const batchStyledLink = `[${batchFiles.length} Files (${totalSize}) - ${instance.NAME}](${landingPageUrl})`;
 
     const html = `<!DOCTYPE html>
     <html lang="en">
@@ -3023,7 +3106,7 @@ router.post('/upload/batch/complete', async (req, res) => {
     </head>
     <body>
     <div class="container">
-    <h1><span>TomasekValla</span> Shared Files</h1>
+    <h1><span>${escapeHtml(instance.BRAND)}</span> Shared Files</h1>
     <p class="subtitle">${escapeHtml(String(batchFiles.length))} files \u2022 ${escapeHtml(totalSize)}</p>
     <div class="actions">
     <button class="btn btn-secondary" id="copyPageLink">📄 Copy Link</button>
@@ -3135,6 +3218,7 @@ router.post('/upload/batch/complete', async (req, res) => {
                               textReaderLink: f.textReaderLink || null,
                               mdReaderLink: f.mdReaderLink || null,
                               audioPlayerLink: f.audioPlayerLink || null,
+                              videoPlayerLink: f.videoPlayerLink || null,
                               trackBpm: f.trackBpm || null
             };
         })
@@ -3340,12 +3424,13 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
     const expiresAt = Date.now() + admit.expMinutes * 60 * 1000;
 
     const fileId = generateFileId();
+    locationStrip.afterUpload(req.file.path, fileType, originalName, locationStrip.wantsKeep(req.body.keepLocation));
     const fileStats = fs.statSync(req.file.path);
 
     const textReaderLink = maybeCreateTextReader(filename, originalName, mimetype, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(req.body.aiGenerated));
     const readerCounts = (textReaderLink || null) && textStats.linkSuffix(textStats.forFile(req.file.path, originalName));
     const textReaderStyledLink = textReaderLink
-        ? `[${originalName} - TomasekValla Filestream System Reader${readerCounts}](${textReaderLink})`
+        ? `[${originalName} - ${instance.NAME} Reader${readerCounts}](${textReaderLink})`
         : null;
     const mdReaderLink = maybeCreateMdReader(filename, originalName, mimetype, expiresAt, publicUrls.toPage(link), auth.ownerKey, wantsAiFlag(req.body.aiGenerated));
     const mdReaderStyledLink = mdReaderLink
@@ -3359,6 +3444,9 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
     // the flag counts only if the server accepted it (real audio, short enough)
     const isVoiceNote = wantedVoiceNote && (!audioPlayerResult || audioPlayerResult.voiceNote);
     const audioPlayerLink = audioPlayerResult ? audioPlayerResult.playerUrl : null;
+    const videoPlayer = (fileType === 'video' && !auth.isHost)
+        ? maybeCreateVideoPlayer(originalName, mimetype, link, fileStats.size, expiresAt, auth.ownerKey)
+        : null;
     const audioPlayerStyledLink = audioPlayerResult
         ? audioStyledLink(audioPlayerResult, originalName, audioPlayerLink)
         : null;
@@ -3378,6 +3466,7 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
                         textReaderLink: textReaderLink || null,
                         mdReaderLink: mdReaderLink || null,
                         audioPlayerLink: audioPlayerLink || null,
+                        ...(videoPlayer ? { videoPlayerLink: videoPlayer.playerUrl } : {}),
                         trackBpm: audioPlayerResult ? audioPlayerResult.meta.bpm : null,
                         ...(isVoiceNote ? { voiceNote: true } : {}),
                         ownerKey: auth.ownerKey || null,
@@ -3404,7 +3493,7 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
     console.log(`📤 Upload complete: ${filename} (type: ${fileType}, expires: ${new Date(expiresAt).toISOString()})`);
 
     if (auth.isHost) plainStyledLink(fileId, originalName, fileStats.size, link, auth.ownerKey);
-    else schedulePendingStyledLink(fileId, originalName, finalPath, fileStats.size, fileType, link, auth.username);
+    else schedulePendingStyledLink(fileId, originalName, finalPath, fileStats.size, fileType, link, auth.username, videoPlayer);
 
     if (auth.username && !auth.isHost) {
         userSync.recordUpload(auth.username, {
@@ -3434,6 +3523,7 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
         mdReaderStyledLink: mdReaderStyledLink || null,
         audioPlayerLink: audioPlayerLink || null,
         audioPlayerStyledLink: audioPlayerStyledLink || null,
+        videoPlayerLink: videoPlayer ? videoPlayer.playerUrl : null,
         trackBpm: audioPlayerResult ? audioPlayerResult.meta.bpm : null,
         ...(isVoiceNote ? { voiceNote: true } : {}),
         thumbnailPending: true

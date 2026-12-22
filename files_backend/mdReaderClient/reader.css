@@ -116,7 +116,11 @@ body.light .md-body .tag { color: #5a32d6; background: rgba(124, 77, 255, .1); }
 .md-body .fold-btn:hover { opacity: 1; }
 .md-body .is-folded::after { content: " \2026"; -webkit-text-fill-color: var(--fg); opacity: .45; font-weight: 400; }
 @media (hover: none) { .md-body .fold-btn { opacity: .3; } }
-@media (max-width: 600px) { .md-body .fold-btn { left: -1.15em; } }
+/* Phones: the page margin is too narrow for a chevron left of the heading, so it sits inline before the text */
+@media (max-width: 600px) {
+    .md-body .fold-btn { position: relative; left: auto; top: auto; display: inline-block; vertical-align: middle;
+        width: 1.6em; height: 1.6em; margin: -.15em .35em 0 -.2em; opacity: .5; }
+}
 
 /* Mermaid diagrams (drawn in a sandboxed iframe, see reader.js) */
 .md-body .mermaid-box { margin: 1em 0; }

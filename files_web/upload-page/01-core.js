@@ -353,6 +353,11 @@
             return { base: filename, ext: '' };
         }
 
+        // the instance name from /api/instance.js (a self-hosted TVFS has its own)
+        function tvfsName() {
+            return (window.TVFS_INSTANCE && window.TVFS_INSTANCE.name) || 'TomasekValla Filestream System';
+        }
+
         var state = {
             authenticated: false,
             tier: 0,
@@ -360,7 +365,7 @@
             pendingTier: 0,
             expirationMinutes: 10080, // 7 days
             styledLink: null,
-            originalTitle: 'TomasekValla Filestream System',
+            originalTitle: tvfsName(),
             pwTimeout: null,
             serverRecommended: null,
             manualThreads: null,
@@ -383,7 +388,7 @@
 
         function buildTitle(opts) {
             // opts: { uploading, pct, uploadedMB, totalMB, te, eta }
-            var base = 'TomasekValla Filestream System';
+            var base = tvfsName();
             var status = '';
             if (state.authenticated) {
                 var ping = state.lastPing !== null ? state.lastPing + ' ms' : '--';

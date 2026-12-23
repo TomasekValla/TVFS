@@ -30,6 +30,7 @@ const instance = require('./instance');
 const textStats = require('./textStats');
 const locationStrip = require('./locationStrip');
 const videoPlayerLib = require('./videoPlayer');
+const embed = require('./embed');
 paths.migrateFromWebRoot();
 stats.backfillFromLogs(paths.LOG_DIR); // once: uploads from before the statistics existed
 
@@ -395,6 +396,7 @@ function tierOf(file) {
 // A file is gone (expired or removed early): its link answers 410 for as long as the owner chose,
 // and Recently uploaded shows it as expired until they remove it there.
 function markGone(file, early) {
+    if (file.batchId) refreshBatch(file.batchId);
     const username = ownerUsername(file);
     const months = username ? userSettings.get(username).expiredPageMonths : 0;
     expiredPages.add(file, early ? Math.max(1, months) : months, early);
@@ -408,6 +410,7 @@ function evictIfFull() {
     const free = limits.freeBytes();
     if (free === null || free >= limits.RESERVE_BYTES) return 0;
     const target = limits.RESERVE_BYTES + 512 * 1024 * 1024;
+    embed.prune(); // link preview pictures can be drawn again: they go before any upload
     const victims = registry.files
         .filter(f => !f.isTextReader && !f.isMdReader && !f.isAudioPlayer && tierOf(f) < 3)
         .sort((a, b) => tierOf(a) - tierOf(b) || (a.uploadedAt || 0) - (b.uploadedAt || 0) || (b.size || 0) - (a.size || 0));
@@ -427,7 +430,7 @@ const registryAccess = {
     get: () => registry,
     saveSync: () => saveRegistrySync(),
     heartbeat: touchHeartbeat,
-    hooks: { onExpired: file => markGone(file, false), evict: () => evictIfFull(), prune: () => { expiredPages.prune(); stats.prune(new Set(registry.files.map(f => f.id))); } },
+    hooks: { onExpired: file => markGone(file, false), evict: () => evictIfFull(), prune: () => { expiredPages.prune(); embed.prune(registry); stats.prune(new Set(registry.files.map(f => f.id))); } },
 };
 
 // ─── Manifest Mutex (for chunk uploads) ──────────────────────────────────────
@@ -789,14 +792,14 @@ window.addEventListener('resize', onScroll);
 `;
 }
 
-function generateTextReaderHtml(txtUrl, originalName, ai = false) {
+function generateTextReaderHtml(txtUrl, originalName, ai = false, usersOnly = false) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#111111">
-<title>${escapeHtml(originalName)} — TVFS Text Reader</title>
+<title>${escapeHtml(originalName)} — ${usersOnly ? 'TVFS Users Only Reader' : 'TVFS Text Reader'}</title>
 <link rel="stylesheet" href="${FONTS_CSS_URL}">
 <style>
 *, *::before, *::after { box-sizing: border-box; }
@@ -810,11 +813,11 @@ pre { font-family:var(--content-font); font-size:var(--fs); line-height:1.8; whi
 body.light { --bg:#fafafa; --fg:#1a1a1a; --border:rgba(0,0,0,.1); }
 @media (max-width: 600px) { .content { padding:24px 16px; } .loading, .error { padding:60px 16px; } }
 ${buildReaderChromeCss()}
-${appOffer.css()}
+${usersOnly ? '' : appOffer.css()}
 </style>
 </head>
 <body>
-${appOffer.html({ audio: false })}
+${usersOnly ? '' : appOffer.html({ audio: false })}
 ${buildReaderChromeHtml(originalName, txtUrl, originalName)}
 ${aiNoteHtml(ai)}
 <div class="content"><pre id="textContent" class="loading">Loading…</pre></div>
@@ -833,171 +836,6 @@ fetch(${safeScriptJson(txtUrl)})
     el.className='error';
     el.textContent='Failed to load text: '+e.message;
 });
-</script>
-</body>
-</html>`;
-}
-
-function generateProtectedTextReaderHtml(txtUrl, originalName, shareId, landingUrl) {
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#111111">
-<title>${escapeHtml(originalName)} — TVFS Users Only Reader</title>
-<link rel="stylesheet" href="${FONTS_CSS_URL}">
-<style>
-*, *::before, *::after { box-sizing: border-box; }
-:root { --bg:#111; --fg:#e8e8e8; --accent:#2fffc4; --fs:1rem; --border:rgba(255,255,255,.08); --content-font:'Georgia','Times New Roman',serif; }
-html { max-width: 100%; }
-body { background:var(--bg); color:var(--fg); margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; transition:background .2s,color .2s; min-height:100vh; }
-.content { max-width:100%; overflow-x:clip; padding:40px 20px; max-width:820px; margin:0 auto; width:100%; }
-pre { font-family:var(--content-font); font-size:var(--fs); line-height:1.8; white-space:pre-wrap; word-break:break-word; margin:0; color:var(--fg); }
-.loading { text-align:center; padding:80px 20px; color:rgba(255,255,255,.3); font-size:.9rem; }
-.error { text-align:center; padding:80px 20px; color:#ff6b6b; font-size:.9rem; }
-body.light { --bg:#fafafa; --fg:#1a1a1a; --border:rgba(0,0,0,.1); }
-@media (max-width: 600px) { .content { padding:24px 16px; } .loading, .error { padding:60px 16px; } }
-${buildReaderChromeCss()}
-.gate-overlay{position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; background:rgba(10,10,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); padding:20px;}
-.gate-overlay.hidden{display:none;}
-.gate-card{width:100%; max-width:360px; background:rgba(20,20,24,.7); border:1px solid var(--border); border-radius:22px; padding:30px 24px; text-align:center; box-shadow:0 24px 70px rgba(0,0,0,.6);}
-.gate-lock{font-size:2rem; margin-bottom:8px;}
-.gate-card h2{margin:0 0 4px; font-size:.95rem; letter-spacing:.1em; text-transform:uppercase; color:var(--fg); font-weight:700;}
-.gate-card h2 span{color:var(--accent);}
-.gate-sub{color:rgba(255,255,255,.5); font-size:.8rem; margin-bottom:18px;}
-.gate-field{text-align:left; margin-bottom:12px;}
-.gate-field label{display:block; font-size:.72rem; color:rgba(255,255,255,.5); margin-bottom:5px;}
-.gate-field input{width:100%; padding:10px 11px; border-radius:9px; border:1px solid var(--border); background:rgba(0,0,0,.4); color:var(--fg); font-size:.9rem; box-sizing:border-box;}
-.gate-field input:focus{outline:none; border-color:var(--accent);}
-#gateLoginBtn{width:100%; padding:11px; border-radius:9px; border:none; background:linear-gradient(135deg,var(--accent),#7c4dff); color:#0a0a0a; font-weight:700; font-size:.86rem; cursor:pointer; margin-top:4px;}
-#gateLoginBtn:disabled{opacity:.5; cursor:default;}
-.gate-msg{font-size:.76rem; margin-top:10px; min-height:1.1em; color:#ff6b6b;}
-
-.stay-overlay{position:fixed; inset:0; background:rgba(10,10,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:25; opacity:0; pointer-events:none; transition:opacity .15s;}
-.stay-overlay.visible{opacity:1; pointer-events:auto;}
-.stay-card{background:rgba(20,20,24,.7); border:1px solid var(--border); border-radius:22px; padding:28px 24px; max-width:340px; width:90%; text-align:center; box-shadow:0 24px 70px rgba(0,0,0,.6);}
-.stay-card h3{margin:0 0 8px; font-size:1rem; color:var(--fg);}
-.stay-card p{color:rgba(255,255,255,.5); font-size:.8rem; margin:0 0 16px;}
-.stay-yes-btn{width:100%; padding:11px; border-radius:9px; border:none; background:linear-gradient(135deg,var(--accent),#7c4dff); color:#0a0a0a; font-weight:700; font-size:.86rem; cursor:pointer; margin-bottom:8px;}
-.stay-no-btn{width:100%; padding:10px; border-radius:9px; border:1px solid var(--border); background:transparent; color:rgba(255,255,255,.5); font-size:.8rem; cursor:pointer;}
-</style>
-</head>
-<body>
-<div class="gate-overlay" id="gateOverlay">
-  <div class="gate-card">
-    <div class="gate-lock">🔒</div>
-    <h2>TVFS <span>Users Only</span></h2>
-    <div class="gate-sub" id="gateSub">Checking your session…</div>
-    <div id="gateForm" class="hidden">
-      <div class="gate-field"><label>TVFS username</label><input type="text" id="gateUsername" autocomplete="username"></div>
-      <div class="gate-field"><label>TVFS password</label><input type="password" id="gatePassword" autocomplete="current-password"></div>
-      <button id="gateLoginBtn">Log in</button>
-      <div class="gate-msg" id="gateMsg"></div>
-    </div>
-  </div>
-</div>
-
-<div class="stay-overlay" id="stayOverlay">
-  <div class="stay-card">
-    <h3>✅ Password Verified</h3>
-    <p>Stay logged in on this device? You can log out any time from the main upload page.</p>
-    <button class="stay-yes-btn" id="stayYesBtn">Yes, stay logged in</button>
-    <button class="stay-no-btn" id="stayNoBtn">No, just this session</button>
-  </div>
-</div>
-${buildReaderChromeHtml(originalName, txtUrl, originalName)}
-<div class="content"><pre id="textContent" class="loading">Loading…</pre></div>
-<script>
-${buildReaderChromeJs('--content-font')}
-
-function startLoad(){
-  fetch(${safeScriptJson(txtUrl)}, { credentials: 'include' })
-  .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
-  .then(function(t){
-      var el = document.getElementById('textContent');
-      el.className='';
-      el.textContent=t;
-  })
-  .catch(function(e){
-      var el = document.getElementById('textContent');
-      el.className='error';
-      el.textContent='Failed to load text: '+e.message;
-  });
-}// ─── Login gate (2026-08) ───────────────────────────────────────────────
-// No content byte is requested until this succeeds. Same tvfs_token
-// session cookie as the rest of the site — never a token in this page's
-// URL, so a bare link is worthless without an actual TVFS login.
-var GATE_API = '/api/protected/' + ${safeScriptJson(shareId)};
-var gateOverlay = document.getElementById('gateOverlay');
-var gateSub = document.getElementById('gateSub');
-var gateForm = document.getElementById('gateForm');
-var gateUsername = document.getElementById('gateUsername');
-var gatePassword = document.getElementById('gatePassword');
-var gateLoginBtn = document.getElementById('gateLoginBtn');
-var gateMsg = document.getElementById('gateMsg');
-var stayOverlay = document.getElementById('stayOverlay');
-
-function revealContent(){
-  gateOverlay.classList.add('hidden');
-  startLoad();
-}
-
-function showGateForm(msg){
-  gateSub.textContent = 'Log in with your TVFS account to read this.';
-  gateForm.classList.remove('hidden');
-  gateMsg.textContent = msg || '';
-}
-
-async function silentCheck(){
-  try {
-    var res = await fetch(GATE_API + '/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({})
-    });
-    if (res.ok) { revealContent(); return; }
-  } catch (e) { /* fall through to gate */ }
-  showGateForm();
-}
-
-gateLoginBtn.addEventListener('click', async function(){
-  gateMsg.textContent = '';
-  var username = gateUsername.value.trim();
-  var password = gatePassword.value;
-  if (!username || !password) { gateMsg.textContent = 'Enter both fields'; return; }
-  gateLoginBtn.disabled = true;
-  try {
-    var res = await fetch(GATE_API + '/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ username: username, password: password })
-    });
-    var data = await res.json();
-    if (!res.ok) { gateMsg.textContent = data.error || 'Login failed'; gateLoginBtn.disabled = false; return; }
-    revealContent();
-    showStayLoggedInPopup(username, password);
-  } catch (e) {
-    gateMsg.textContent = 'Network error';
-    gateLoginBtn.disabled = false;
-  }
-});
-
-function showStayLoggedInPopup(username, password){
-  stayOverlay.classList.add('visible');
-  document.getElementById('stayYesBtn').onclick = function(){ rememberLogin(username, password, true); };
-  document.getElementById('stayNoBtn').onclick = function(){ rememberLogin(username, password, false); };
-}
-
-async function rememberLogin(username, password, remember){
-  stayOverlay.classList.remove('visible');
-  if (!remember) return;
-  try {
-    await fetch('/api/auth', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ username: username, password: password, remember: true })
-    });
-  } catch (e) { /* content access already succeeded regardless — this is best-effort */ }
-}
-
-silentCheck();
 </script>
 </body>
 </html>`;
@@ -1063,14 +901,14 @@ function mdClient() {
     return mdClientCache;
 }
 
-function generateMdReaderHtml(mdUrl, originalName, ai = false) {
+function generateMdReaderHtml(mdUrl, originalName, ai = false, usersOnly = false) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#111111">
-<title>${escapeHtml(originalName)} — TVFS MD Reader</title>
+<title>${escapeHtml(originalName)} — ${usersOnly ? 'TVFS Users Only Reader' : 'TVFS MD Reader'}</title>
 <link rel="stylesheet" href="${FONTS_CSS_URL}">
 <style>
 *, *::before, *::after { box-sizing: border-box; }
@@ -1112,11 +950,11 @@ body.light .md-body blockquote { background:rgba(124,77,255,.06); color:#1a1a1a;
 ${mdClient().css}
 @media (max-width:600px) { .content { padding:24px 16px; } }
 ${buildReaderChromeCss()}
-${appOffer.css()}
+${usersOnly ? '' : appOffer.css()}
 </style>
 </head>
 <body>
-${appOffer.html({ audio: false })}
+${usersOnly ? '' : appOffer.html({ audio: false })}
 ${buildReaderChromeHtml(originalName, mdUrl, originalName)}
 ${aiNoteHtml(ai)}
 <div class="content"><div id="mdContent" class="md-body loading">Loading&#8230;</div></div>
@@ -1133,197 +971,6 @@ fetch(${safeScriptJson(mdUrl)})
   renderMd(el,t);
 })
 .catch(function(e){var el=document.getElementById('mdContent');el.className='error';el.textContent='Failed to load: '+e.message;});
-<\/script>
-</body>
-</html>`;
-}
-
-function generateProtectedMdReaderHtml(mdUrl, originalName, shareId, landingUrl) {
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#111111">
-<title>${escapeHtml(originalName)} — TVFS Users Only Reader</title>
-<link rel="stylesheet" href="${FONTS_CSS_URL}">
-<style>
-*, *::before, *::after { box-sizing: border-box; }
-:root { --bg:#111; --fg:#e8e8e8; --accent:#2fffc4; --accent2:#7c4dff; --fs:1rem; --border:rgba(255,255,255,.1); --content-font:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }
-html { max-width:100%; }
-body { background:var(--bg); color:var(--fg); margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; transition:background .2s,color .2s; min-height:100vh; }
-.content { overflow-x:clip; padding:40px 24px; max-width:860px; margin:0 auto; width:100%; }
-.loading { text-align:center; padding:80px 20px; color:rgba(255,255,255,.3); font-size:.9rem; }
-.error   { text-align:center; padding:80px 20px; color:#ff6b6b; font-size:.9rem; }
-.md-body { font-family:var(--content-font); font-size:var(--fs); line-height:1.75; color:var(--fg); word-break:break-word; }
-.md-body h1,.md-body h2,.md-body h3,.md-body h4,.md-body h5,.md-body h6 { font-weight:700; line-height:1.25; margin:1.6em 0 .6em; background:linear-gradient(135deg,var(--accent),var(--accent2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
-.md-body h1 { font-size:2em; border-bottom:1px solid var(--border); padding-bottom:.3em; }
-.md-body h2 { font-size:1.5em; border-bottom:1px solid var(--border); padding-bottom:.2em; }
-.md-body h3 { font-size:1.25em; }
-.md-body h4 { font-size:1.05em; }
-.md-body p  { margin:.8em 0; }
-.md-body a  { color:var(--accent); text-decoration:none; }
-.md-body a:hover { text-decoration:underline; }
-.md-body strong { font-weight:700; color:#fff; }
-.md-body em     { font-style:italic; opacity:.85; }
-.md-body code { font-family:'JetBrains Mono','Courier New',monospace; background:rgba(255,255,255,.08); border:1px solid var(--border); border-radius:5px; padding:2px 6px; font-size:.88em; }
-.md-body pre  { background:rgba(0,0,0,.4); border:1px solid var(--border); border-radius:10px; padding:18px 20px; overflow-x:auto; margin:1em 0; }
-.md-body pre code { background:none; border:none; padding:0; font-size:.9em; }
-.md-body blockquote { border-left:3px solid var(--accent2); margin:1em 0; padding:.4em 1em; background:rgba(124,77,255,.08); border-radius:0 8px 8px 0; color:var(--fg); opacity:.85; }
-.md-body ul,.md-body ol { padding-left:1.6em; margin:.6em 0; }
-.md-body li { margin:.3em 0; }
-.md-body hr { border:none; border-top:1px solid var(--border); margin:1.8em 0; }
-.md-body img { max-width:100%; border-radius:8px; margin:.5em 0; }
-.md-body table { width:100%; border-collapse:collapse; margin:1em 0; font-size:.92em; overflow-x:auto; display:block; }
-.md-body thead tr { background:rgba(47,255,196,.08); }
-.md-body th,.md-body td { border:1px solid var(--border); padding:8px 14px; text-align:left; }
-.md-body th { font-weight:700; color:var(--accent); }
-.md-body tbody tr:nth-child(even) { background:rgba(255,255,255,.03); }
-body.light { --bg:#fafafa; --fg:#1a1a1a; --border:rgba(0,0,0,.1); }
-body.light .md-body code { background:rgba(0,0,0,.06); }
-body.light .md-body pre  { background:rgba(0,0,0,.04); }
-body.light .md-body strong { color:#000; }
-body.light .md-body blockquote { background:rgba(124,77,255,.06); color:#1a1a1a; opacity:1; }
-${mdClient().css}
-@media (max-width:600px) { .content { padding:24px 16px; } }
-${buildReaderChromeCss()}
-.gate-overlay{position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; background:rgba(10,10,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); padding:20px;}
-.gate-overlay.hidden{display:none;}
-.gate-card{width:100%; max-width:360px; background:rgba(20,20,24,.7); border:1px solid var(--border); border-radius:22px; padding:30px 24px; text-align:center; box-shadow:0 24px 70px rgba(0,0,0,.6);}
-.gate-lock{font-size:2rem; margin-bottom:8px;}
-.gate-card h2{margin:0 0 4px; font-size:.95rem; letter-spacing:.1em; text-transform:uppercase; color:var(--fg); font-weight:700;}
-.gate-card h2 span{color:var(--accent);}
-.gate-sub{color:rgba(255,255,255,.5); font-size:.8rem; margin-bottom:18px;}
-.gate-field{text-align:left; margin-bottom:12px;}
-.gate-field label{display:block; font-size:.72rem; color:rgba(255,255,255,.5); margin-bottom:5px;}
-.gate-field input{width:100%; padding:10px 11px; border-radius:9px; border:1px solid var(--border); background:rgba(0,0,0,.4); color:var(--fg); font-size:.9rem; box-sizing:border-box;}
-.gate-field input:focus{outline:none; border-color:var(--accent);}
-#gateLoginBtn{width:100%; padding:11px; border-radius:9px; border:none; background:linear-gradient(135deg,var(--accent),#7c4dff); color:#0a0a0a; font-weight:700; font-size:.86rem; cursor:pointer; margin-top:4px;}
-#gateLoginBtn:disabled{opacity:.5; cursor:default;}
-.gate-msg{font-size:.76rem; margin-top:10px; min-height:1.1em; color:#ff6b6b;}
-
-.stay-overlay{position:fixed; inset:0; background:rgba(10,10,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:25; opacity:0; pointer-events:none; transition:opacity .15s;}
-.stay-overlay.visible{opacity:1; pointer-events:auto;}
-.stay-card{background:rgba(20,20,24,.7); border:1px solid var(--border); border-radius:22px; padding:28px 24px; max-width:340px; width:90%; text-align:center; box-shadow:0 24px 70px rgba(0,0,0,.6);}
-.stay-card h3{margin:0 0 8px; font-size:1rem; color:var(--fg);}
-.stay-card p{color:rgba(255,255,255,.5); font-size:.8rem; margin:0 0 16px;}
-.stay-yes-btn{width:100%; padding:11px; border-radius:9px; border:none; background:linear-gradient(135deg,var(--accent),#7c4dff); color:#0a0a0a; font-weight:700; font-size:.86rem; cursor:pointer; margin-bottom:8px;}
-.stay-no-btn{width:100%; padding:10px; border-radius:9px; border:1px solid var(--border); background:transparent; color:rgba(255,255,255,.5); font-size:.8rem; cursor:pointer;}
-</style>
-</head>
-<body>
-<div class="gate-overlay" id="gateOverlay">
-  <div class="gate-card">
-    <div class="gate-lock">🔒</div>
-    <h2>TVFS <span>Users Only</span></h2>
-    <div class="gate-sub" id="gateSub">Checking your session…</div>
-    <div id="gateForm" class="hidden">
-      <div class="gate-field"><label>TVFS username</label><input type="text" id="gateUsername" autocomplete="username"></div>
-      <div class="gate-field"><label>TVFS password</label><input type="password" id="gatePassword" autocomplete="current-password"></div>
-      <button id="gateLoginBtn">Log in</button>
-      <div class="gate-msg" id="gateMsg"></div>
-    </div>
-  </div>
-</div>
-
-<div class="stay-overlay" id="stayOverlay">
-  <div class="stay-card">
-    <h3>✅ Password Verified</h3>
-    <p>Stay logged in on this device? You can log out any time from the main upload page.</p>
-    <button class="stay-yes-btn" id="stayYesBtn">Yes, stay logged in</button>
-    <button class="stay-no-btn" id="stayNoBtn">No, just this session</button>
-  </div>
-</div>
-${buildReaderChromeHtml(originalName, mdUrl, originalName)}
-<div class="content"><div id="mdContent" class="md-body loading">Loading&#8230;</div></div>
-${MD_LIBS_HTML}
-<script>
-${buildReaderChromeJs('--content-font')}
-
-function startLoad(){
-  fetch(${safeScriptJson(mdUrl)}, { credentials: 'include' })
-  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
-  .then(function(t){
-    var el=document.getElementById('mdContent');
-    el.classList.remove('loading');
-    ${mdClient().js}
-    renderMd(el,t);
-  })
-  .catch(function(e){var el=document.getElementById('mdContent');el.className='error';el.textContent='Failed to load: '+e.message;});
-}// ─── Login gate (2026-08) ───────────────────────────────────────────────
-// No content byte is requested until this succeeds. Same tvfs_token
-// session cookie as the rest of the site — never a token in this page's
-// URL, so a bare link is worthless without an actual TVFS login.
-var GATE_API = '/api/protected/' + ${safeScriptJson(shareId)};
-var gateOverlay = document.getElementById('gateOverlay');
-var gateSub = document.getElementById('gateSub');
-var gateForm = document.getElementById('gateForm');
-var gateUsername = document.getElementById('gateUsername');
-var gatePassword = document.getElementById('gatePassword');
-var gateLoginBtn = document.getElementById('gateLoginBtn');
-var gateMsg = document.getElementById('gateMsg');
-var stayOverlay = document.getElementById('stayOverlay');
-
-function revealContent(){
-  gateOverlay.classList.add('hidden');
-  startLoad();
-}
-
-function showGateForm(msg){
-  gateSub.textContent = 'Log in with your TVFS account to read this.';
-  gateForm.classList.remove('hidden');
-  gateMsg.textContent = msg || '';
-}
-
-async function silentCheck(){
-  try {
-    var res = await fetch(GATE_API + '/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({})
-    });
-    if (res.ok) { revealContent(); return; }
-  } catch (e) { /* fall through to gate */ }
-  showGateForm();
-}
-
-gateLoginBtn.addEventListener('click', async function(){
-  gateMsg.textContent = '';
-  var username = gateUsername.value.trim();
-  var password = gatePassword.value;
-  if (!username || !password) { gateMsg.textContent = 'Enter both fields'; return; }
-  gateLoginBtn.disabled = true;
-  try {
-    var res = await fetch(GATE_API + '/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ username: username, password: password })
-    });
-    var data = await res.json();
-    if (!res.ok) { gateMsg.textContent = data.error || 'Login failed'; gateLoginBtn.disabled = false; return; }
-    revealContent();
-    showStayLoggedInPopup(username, password);
-  } catch (e) {
-    gateMsg.textContent = 'Network error';
-    gateLoginBtn.disabled = false;
-  }
-});
-
-function showStayLoggedInPopup(username, password){
-  stayOverlay.classList.add('visible');
-  document.getElementById('stayYesBtn').onclick = function(){ rememberLogin(username, password, true); };
-  document.getElementById('stayNoBtn').onclick = function(){ rememberLogin(username, password, false); };
-}
-
-async function rememberLogin(username, password, remember){
-  stayOverlay.classList.remove('visible');
-  if (!remember) return;
-  try {
-    await fetch('/api/auth', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ username: username, password: password, remember: true })
-    });
-  } catch (e) { /* content access already succeeded regardless — this is best-effort */ }
-}
-
-silentCheck();
 <\/script>
 </body>
 </html>`;
@@ -1748,6 +1395,22 @@ const STYLED_LINK_TTL = 10 * 60 * 1000; // 10 min, then forget it
 // fileId -> owner key: only the uploader may poll the styled link (name, metadata, thumbnail)
 const styledLinkOwners = new Map();
 
+// Link preview texts in the reader / player pages of a new file
+function addPreviewTags(file, details) {
+    for (const page of embed.decorate(file, details)) {
+        const entry = registry.files.find(f => f.storedName === page.storedName);
+        if (entry) entry.size = page.size;
+    }
+    saveRegistry();
+}
+
+// Folder of a batch file ("trip/day 1/a.jpg" -> "trip/day 1"): only shown in link previews, never used as a path on disk
+function cleanFolder(raw) {
+    return String(raw == null ? '' : raw).slice(0, 2000).replace(/[\x00-\x1f\x7f]/g, '').split(/[\\/]/).slice(0, -1)
+        .map(s => s.trim().slice(0, 100)).filter(s => s && s !== '.' && s !== '..').slice(0, 8).join('/');
+}
+const cleanBatchName = raw => String(raw == null ? '' : raw).replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 100);
+
 // Tier 0 (host) gets no media work: the plain link is ready at once
 function plainStyledLink(fileId, originalName, sizeBytes, link, ownerKey) {
     styledLinkStore.set(fileId, { ready: true, styledLink: `[${originalName} | ${formatBytes(sizeBytes)} | ${instance.NAME}](${link})`, thumbnail: null });
@@ -1771,6 +1434,8 @@ function schedulePendingStyledLink(fileId, originalName, filePath, sizeBytes, ca
             if (video) {
                 const bytes = videoPlayerLib.addDetails(video.entry.path, video, probe);
                 if (bytes) { video.entry.size = bytes; saveRegistry(); }
+                const file = registry.files.find(f => f.id === fileId);
+                if (file) addPreviewTags(file, { probe });
                 videoStyled = videoPlayerLib.styledBlock(originalName, video.playerUrl, link, probe, sizeBytes);
             }
         } catch (e) {
@@ -2104,6 +1769,8 @@ function removeFile(file, reason) {
         console.error(`⚠️  [DELETE] Failed to unlink ${file.path}:`, e.message);
     }
     thumbnails.deleteThumbnail(file.id);
+    embed.remove(file.id);
+    if (file.batchId) embed.remove(file.batchId);
     // Generated reader/player pages; older uploads may share one page, keep it while another file links to it
     const pageDirs = { textReaderLink: dirs.text, mdReaderLink: dirs.text, audioPlayerLink: dirs.players, videoPlayerLink: dirs.players };
     for (const [linkField, pageDir] of Object.entries(pageDirs)) {
@@ -2118,7 +1785,10 @@ function removeFile(file, reason) {
     if (idx !== -1) registry.files.splice(idx, 1);
     if (file.batchId) {
         const batchEntry = registry.batches.find(b => b.id === file.batchId);
-        if (batchEntry) batchEntry.files = batchEntry.files.filter(fid => fid !== file.id);
+        if (batchEntry) {
+            batchEntry.files = batchEntry.files.filter(fid => fid !== file.id);
+            refreshBatch(batchEntry.id);
+        }
     }
     saveRegistry();
     // an evicted file stays in Recently uploaded, marked "removed early" (markGone)
@@ -2170,6 +1840,11 @@ router.post('/file/:id/keep-max', (req, res) => {
     const file = registry.files.find(f => f.id === req.params.id);
     if (!file) return res.status(404).json({ error: 'Not found' });
     if (!file.ownerKey || file.ownerKey !== auth.ownerKey) return res.status(403).json({ error: 'Only the uploader can change this' });
+    keepForMax(file, auth);
+    res.json({ expiresAt: file.expiresAt, maxReached: true });
+});
+
+function keepForMax(file, auth) {
     // the file is already on disk, so the free-space rules count without it
     const available = limits.availableBytes();
     const maxMin = limits.maxExpiryMinutes(auth.tier, file.size || 0, available === null ? null : available + (file.size || 0), Date.now(), storedBytesOf(auth.ownerKey, file));
@@ -2180,11 +1855,16 @@ router.post('/file/:id/keep-max', (req, res) => {
             // its reader / player pages live as long as the file
             if (f !== file && (f.path && [file.textReaderLink, file.mdReaderLink, file.audioPlayerLink, file.videoPlayerLink].some(l => l && l.endsWith('/' + f.storedName)))) f.expiresAt = target;
         }
+        // the page of its batch lives as long as its longest file
+        const batch = file.batchId && registry.batches.find(b => b.id === file.batchId);
+        if (batch) {
+            batch.expiresAt = Math.max(batch.expiresAt, target);
+            refreshBatch(batch.id);
+        }
         saveRegistry();
         if (auth.username && !auth.isHost) userSync.patchEntry(auth.username, file.id, { expiresAt: target });
     }
-    res.json({ expiresAt: file.expiresAt, maxReached: true });
-});
+}
 
 // ─── Settings, expired pages, statistics ─────────────────────────────────────
 
@@ -2525,6 +2205,7 @@ router.post('/upload/init', rateLimit({ windowMs: 60 * 1000, max: 20, keyPrefix:
             status: 'initialized',
             expirationMinutes: expMinutes,
             batchId: batchCheck.batch ? batchCheck.batch.id : null,
+            ...(batchCheck.batch && cleanFolder(req.body.relativePath) ? { folder: cleanFolder(req.body.relativePath) } : {}),
             ...(wantsVoiceNote(voiceNote, mimeType) ? { voiceNote: true } : {}),
             ...(wantsAiFlag(aiGenerated) ? { aiGenerated: wantsAiFlag(aiGenerated) } : {}),
             ...(locationStrip.wantsKeep(keepLocation) ? { keepLocation: true } : {}),
@@ -2874,6 +2555,7 @@ router.post('/upload/complete', async (req, res) => {
                             uploadedAt: Date.now(),
                             expiresAt: expiresAt,
                             batchId: batchCheck.batch ? batchCheck.batch.id : null,
+                            ...(batchCheck.batch && manifest.folder ? { folder: manifest.folder } : {}),
                             textReaderLink: textReaderLink || null,
                             mdReaderLink: mdReaderLink || null,
                             audioPlayerLink: audioPlayerLink || null,
@@ -2888,6 +2570,7 @@ router.post('/upload/complete', async (req, res) => {
         if (batchCheck.batch) batchCheck.batch.files.push(fileId);
 
         saveRegistry();
+        addPreviewTags(registry.files.find(f => f.id === fileId), { audio: audioPlayerResult && audioPlayerResult.meta });
 
         stats.countUpload(registry.files[registry.files.length - 1] ? registry.files[registry.files.length - 1].size : 0);
 
@@ -2997,6 +2680,7 @@ router.post('/upload/batch/init', rateLimit({ windowMs: 60 * 1000, max: 20, keyP
                           expiresAt: expiresAt,
                           files: [],
                           landingPage: null,
+                          ...(cleanBatchName(req.body.name) ? { name: cleanBatchName(req.body.name) } : {}),
                           ownerKey: auth.ownerKey
     });
 
@@ -3026,12 +2710,80 @@ router.post('/upload/batch/complete', async (req, res) => {
     const batchEntry = batchCheck.batch;
     if (!batchEntry) return res.status(404).json({ error: 'Batch not found' });
 
-    // Get all files belonging to this batch
-    const batchFiles = registry.files.filter(f => batchEntry.files.includes(f.id));
-
-    if (batchFiles.length === 0) {
-        return res.status(400).json({ error: 'No files in batch' });
+    const page = await writeBatchPage(batchEntry);
+    if (!page) return res.status(400).json({ error: 'No files in batch' });
+    // Recently uploaded shows the files as one item from now on
+    if (auth.username && !auth.isHost) {
+        userSync.patchEntries(auth.username, batchEntry.files, { batchId, batchName: batchEntry.name || null, batchLink: page.link });
     }
+    console.log(`📄 [BATCH COMPLETE] ${batchId} — ${page.files.length} files, landing page generated`);
+    res.json(page);
+});
+
+// Its files changed (one was deleted, expired or kept longer): the page and its preview follow a moment later
+const batchRefreshTimers = new Map();
+function refreshBatch(batchId) {
+    clearTimeout(batchRefreshTimers.get(batchId));
+    batchRefreshTimers.set(batchId, setTimeout(() => {
+        batchRefreshTimers.delete(batchId);
+        const batch = registry.batches.find(b => b.id === batchId);
+        if (!batch || !batch.landingPage) return;
+        if (!batch.files.length) return removeBatch(batch);
+        embed.remove(batchId);
+        // an older ZIP still holds what was deleted from the batch
+        const now = zipKey(batch);
+        for (const zip of registry.files.filter(f => isBatchZipOf(f, batchId) && f.zipOfFiles !== now)) removeFile(zip, 'manual');
+        writeBatchPage(batch).catch(e => console.error(`❌ [BATCH] Page of ${batchId} was not updated:`, e.message));
+    }, 1000));
+}
+
+// The page, its preview and the batch entry; the files are up to the caller
+function removeBatch(batch) {
+    embed.remove(batch.id);
+    try { fs.unlinkSync(path.join(dirs.batch, `${batch.id}.html`)); } catch (e) {}
+    registry.batches = registry.batches.filter(b => b !== batch);
+    saveRegistry();
+}
+
+// ─── DELETE /api/batch/:id ───────────────────────────────────────────────────
+// The whole batch at once: files, ZIP, page, and what already expired from the owner's history
+router.delete('/batch/:id', (req, res) => {
+    const auth = authenticateRequest(req);
+    if (!auth.valid) return res.status(403).json({ error: 'Unauthorized' });
+    const check = ownBatch(req.params.id, auth);
+    if (!check.ok) return res.status(check.status).json({ error: check.error });
+    const files = check.batch ? registry.files.filter(f => f.batchId === check.batch.id) : [];
+    for (const f of files) {
+        const size = removeFile(f, 'manual');
+        requestLogger.logEvent(req, 'deleted_manual', { fileId: f.id, filename: f.originalName || f.storedName, size, deletedAt: Date.now(), ownerUsername: auth.username || null, ownerTier: auth.tier });
+    }
+    if (check.batch) removeBatch(check.batch);
+    if (auth.username && !auth.isHost) {
+        for (const e of userSync.getFullList(auth.username).files.filter(e => e.batchId === req.params.id)) {
+            expiredPages.removeForOwner(e.id, auth.ownerKey);
+            userSync.recordRemoval(auth.username, e.id);
+        }
+    }
+    res.json({ deleted: files.length });
+});
+
+// ─── POST /api/batch/:id/keep-max ────────────────────────────────────────────
+router.post('/batch/:id/keep-max', (req, res) => {
+    const auth = authenticateRequest(req);
+    if (!auth.valid) return res.status(403).json({ error: 'Unauthorized' });
+    const check = ownBatch(req.params.id, auth);
+    if (!check.ok) return res.status(check.status).json({ error: check.error });
+    if (!check.batch) return res.status(404).json({ error: 'Not found' });
+    const files = registry.files.filter(f => check.batch.files.includes(f.id));
+    for (const f of files) keepForMax(f, auth);
+    res.json({ files: files.map(f => ({ id: f.id, expiresAt: f.expiresAt })) });
+});
+
+// Writes the landing page of a batch from the files it still has. Returns what the uploader gets, null without files.
+async function writeBatchPage(batchEntry) {
+    const batchId = batchEntry.id;
+    const batchFiles = registry.files.filter(f => batchEntry.files.includes(f.id));
+    if (!batchFiles.length) return null;
 
     // Build file rows for landing page using proper HTML escaping
     const fileRows = batchFiles.map((f, idx) => {
@@ -3070,14 +2822,16 @@ router.post('/upload/batch/complete', async (req, res) => {
     }));
 
     const landingPageUrl = publicUrls.pageUrl(`/files/batch/${batchId}.html`);
-    const batchStyledLink = `[${batchFiles.length} Files (${totalSize}) - ${instance.NAME}](${landingPageUrl})`;
+    const batchStyledLink = `[${batchEntry.name ? batchEntry.name.replace(/[[\]]/g, '') + ' | ' : ''}${batchFiles.length} Files (${totalSize}) - ${instance.NAME}](${landingPageUrl})`;
 
     const html = `<!DOCTYPE html>
     <html lang="en">
     <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TVFS Shared Files</title>
+    <title>${escapeHtml(batchEntry.name || 'TVFS Shared Files')}</title>
+    <meta name="theme-color" content="#00e6bd">
+    ${embed.batchTags(batchEntry, batchFiles)}
     <link rel="icon" type="image/x-icon" href="/icon.png">
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
@@ -3106,7 +2860,7 @@ router.post('/upload/batch/complete', async (req, res) => {
     </head>
     <body>
     <div class="container">
-    <h1><span>${escapeHtml(instance.BRAND)}</span> Shared Files</h1>
+    <h1 style="overflow-wrap:anywhere">${batchEntry.name ? `<span>${escapeHtml(batchEntry.name)}</span>` : `<span>${escapeHtml(instance.BRAND)}</span> Shared Files`}</h1>
     <p class="subtitle">${escapeHtml(String(batchFiles.length))} files \u2022 ${escapeHtml(totalSize)}</p>
     <div class="actions">
     <button class="btn btn-secondary" id="copyPageLink">📄 Copy Link</button>
@@ -3125,6 +2879,7 @@ router.post('/upload/batch/complete', async (req, res) => {
     const files = ${safeScriptJson(filesData)};
     const pageLink = ${safeScriptJson(landingPageUrl)};
     const pageStyled = ${safeScriptJson(batchStyledLink)};
+    const batchName = ${safeScriptJson(batchEntry.name || '')};
     const batchId = ${safeScriptJson(batchId)};
 
     function truncateFilename(name, maxLen) {
@@ -3191,6 +2946,8 @@ router.post('/upload/batch/complete', async (req, res) => {
     </body>
     </html>`;
 
+    if (!registry.batches.includes(batchEntry)) return null; // deleted meanwhile
+
     // Write the landing page
     const landingPagePath = path.join(dirs.batch, `${batchId}.html`);
     fs.writeFileSync(landingPagePath, html);
@@ -3199,10 +2956,9 @@ router.post('/upload/batch/complete', async (req, res) => {
     batchEntry.landingPage = landingPageUrl;
     saveRegistry();
 
-    console.log(`📄 [BATCH COMPLETE] ${batchId} — ${batchFiles.length} files, landing page generated`);
-
-    res.json({
+    return {
         batchId,
+        name: batchEntry.name || null,
         landingPage: landingPageUrl,
         link: landingPageUrl,
         styledLink: batchStyledLink,
@@ -3222,8 +2978,11 @@ router.post('/upload/batch/complete', async (req, res) => {
                               trackBpm: f.trackBpm || null
             };
         })
-    });
-});
+    };
+}
+
+// Link preview picture of a page (batch id or file id), drawn on the first request
+router.get('/embed/:name', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'embed:' }), embed.route(() => registry, probeMedia));
 
 // ─── POST /api/batch/:id/zip ─────────────────────────────────────────────────
 
@@ -3246,7 +3005,7 @@ router.post('/batch/:id/zip', rateLimit({ windowMs: 10 * 60 * 1000, max: 10, key
     }
 
     // Reuse the existing ZIP when it was built from exactly the current file set
-    const fileIds = batchFiles.map(f => f.id).sort().join(',');
+    const fileIds = zipKey(batchEntry);
     const existing = registry.files.find(f => isBatchZipOf(f, batchId) && f.zipOfFiles === fileIds && fs.existsSync(f.path));
     if (existing) {
         return res.json({ link: publicUrls.contentUrl(`/files/download/${existing.storedName}`) });
@@ -3274,6 +3033,11 @@ router.post('/batch/:id/zip', rateLimit({ windowMs: 10 * 60 * 1000, max: 10, key
 const batchZipBuilds = new Map();
 
 // Older code pushed a new registry entry (same path) on every click and had no isBatchZip flag
+// Which files a ZIP of the batch holds
+function zipKey(batch) {
+    return registry.files.filter(f => batch.files.includes(f.id)).map(f => f.id).sort().join(',');
+}
+
 function isBatchZipOf(f, batchId) {
     return f.batchId === batchId
         && (f.isBatchZip === true || (f.mimeType === 'application/zip' && f.storedName === `batch_${batchId}.zip`));
@@ -3463,6 +3227,7 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
         uploadedAt: Date.now(),
                         expiresAt: expiresAt,
                         batchId: batchCheck.batch ? batchCheck.batch.id : null,
+                        ...(batchCheck.batch && cleanFolder(req.body.relativePath) ? { folder: cleanFolder(req.body.relativePath) } : {}),
                         textReaderLink: textReaderLink || null,
                         mdReaderLink: mdReaderLink || null,
                         audioPlayerLink: audioPlayerLink || null,
@@ -3476,6 +3241,7 @@ router.post('/upload', rateLimit({ windowMs: 60 * 1000, max: 60, keyPrefix: 'upl
     if (batchCheck.batch) batchCheck.batch.files.push(fileId);
 
     saveRegistry();
+    addPreviewTags(registry.files.find(f => f.id === fileId), { audio: audioPlayerResult && audioPlayerResult.meta });
 
     stats.countUpload(registry.files[registry.files.length - 1] ? registry.files[registry.files.length - 1].size : 0);
 
@@ -3549,6 +3315,4 @@ router.issueLoginCookie = issueLoginCookie;
 // this is pure reuse, not a fork.
 router.generateTextReaderHtml = generateTextReaderHtml;
 router.generateMdReaderHtml = generateMdReaderHtml;
-router.generateProtectedTextReaderHtml = generateProtectedTextReaderHtml;
-router.generateProtectedMdReaderHtml = generateProtectedMdReaderHtml;
 module.exports = router;

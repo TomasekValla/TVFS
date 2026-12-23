@@ -85,7 +85,8 @@ function summary(meta, size) {
     return bits.join(' · ');
 }
 
-function buildHtml({ videoUrl, originalName, meta, size, backUrl }) {
+function buildHtml({ videoUrl, originalName, meta, size, backUrl, usersOnly }) {
+    const brand = usersOnly ? 'TVFS Users Only' : 'TVFS';
     const C = client();
     const metaLine = [summary(meta, 0), size ? formatBytes(size) : null, meta.audioCodec ? meta.audioCodec + ' audio' : null].filter(Boolean).join(' · ');
     const cfg = { videoUrl, size, meta, icons: { play: ICONS.play, pause: ICONS.pause, volume: ICONS.volume, mute: ICONS.mute, fs: ICONS.fs, fsExit: ICONS.fsExit } };
@@ -96,7 +97,7 @@ function buildHtml({ videoUrl, originalName, meta, size, backUrl }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#03070a">
-<title>${escapeHtml(originalName)} — TVFS Video Player</title>
+<title>${escapeHtml(originalName)} — ${brand} Video Player</title>
 <meta property="og:title" content="${escapeHtml(originalName)}">
 <meta property="og:type" content="video.other">
 <meta property="og:video" content="${escapeHtml(videoUrl)}">
@@ -104,14 +105,14 @@ ${meta.width && meta.height ? `<meta property="og:video:width" content="${meta.w
 <link rel="stylesheet" href="${FONTS_CSS_URL}">
 <style>
 ${C.css}
-${appOffer.css()}
+${usersOnly ? '' : appOffer.css()}
 </style>
 </head>
 <body>
-${appOffer.html({ audio: false })}
+${usersOnly ? '' : appOffer.html({ audio: false })}
 <header class="topbar">
   <a class="icon-btn" href="${escapeHtml(backUrl)}" title="Back">${ICONS.back}</a>
-  <h1>TVFS <span>Video Player</span></h1>
+  <h1>${brand} <span>Video Player</span></h1>
   <span style="width:34px"></span>
 </header>
 <main class="shell">
@@ -145,7 +146,7 @@ ${appOffer.html({ audio: false })}
     </div>
     <div class="acts">
       <a class="pill" href="${escapeHtml(videoUrl)}" download>${ICONS.download}<span>Download</span></a>
-      <button class="pill" id="btnCopyRaw" title="The direct video link: Discord and chat apps show it as an embedded video">${ICONS.copy}<span>Copy video link</span></button>
+      ${usersOnly ? '' : `<button class="pill" id="btnCopyRaw" title="The direct video link: Discord and chat apps show it as an embedded video">${ICONS.copy}<span>Copy video link</span></button>`}
     </div>
     <div class="keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>J</kbd><kbd>L</kbd> 10 s · <kbd>,</kbd><kbd>.</kbd> frame · <kbd>&lt;</kbd><kbd>&gt;</kbd> speed · <kbd>F</kbd> fullscreen · <kbd>I</kbd> statistics · <kbd>0</kbd>–<kbd>9</kbd> jump</div>
   </section>
@@ -155,7 +156,7 @@ ${appOffer.html({ audio: false })}
 ${C.js}
 // a file opened from the device (www/local.html) has no link to copy or download
 if (window.TVFS_LOCAL) { document.querySelector('.info .acts').remove(); document.querySelector('.info .meta').textContent = (window.TVFS_LOCAL.size / 1048576).toFixed(1) + ' MB · opened locally, not uploaded'; }
-else document.getElementById('btnCopyRaw').addEventListener('click', function () {
+else if (document.getElementById('btnCopyRaw')) document.getElementById('btnCopyRaw').addEventListener('click', function () {
   var b = this, s = b.querySelector('span');
   navigator.clipboard.writeText(window.TVFS_VIDEO.videoUrl).then(function () { s.textContent = 'Copied'; setTimeout(function () { s.textContent = 'Copy video link'; }, 1500); });
 });

@@ -45,10 +45,17 @@
             perFileUserScrollT = 0;
             perFileEdges();
         }
+        // "folder/sub/name.jpg" of a file that came with a folder (not for anonymized ones): link previews show the folders
+        var uploadFolders = new Map();
+        function batchPath(file) {
+            var folder = uploadFolders.get(file);
+            return folder ? folder + '/' + file.name : '';
+        }
         async function uploadAll() {
             var sharedNote = document.getElementById('sharedNotice');
             if (sharedNote) sharedNote.remove();
             var files = selectedFiles.map(function(e) { return e.file; });
+            uploadFolders = new Map(selectedFiles.map(function(e) { return [e.file, e.anon ? '' : e.folder]; }));
             var password = getPassword();
             var expirationMinutes = state.expirationMinutes;
             var isMulti = files.length > 1;
@@ -69,6 +76,8 @@
                 try {
                     var initBody = { expirationMinutes: expirationMinutes };
                     if (password) initBody.password = password;
+                    var batchName = document.getElementById('batchName').value.trim();
+                    if (batchName) initBody.name = batchName;
                     var r = await fetch('/api/upload/batch/init', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -226,6 +235,7 @@
                 formData.append('removeTimestamp', state.tier >= 2 ? 'true' : 'false');
                 formData.append('expirationMinutes', expirationMinutes);
                 if (batchId) formData.append('batchId', batchId);
+                if (batchId && batchPath(file)) formData.append('relativePath', batchPath(file));
                 if (isVoiceNote(file)) formData.append('voiceNote', '1');
                 if (wantsAiFlag(file)) formData.append('aiGenerated', wantsAiFlag(file));
                 if (keepLocation()) formData.append('keepLocation', '1');
@@ -511,6 +521,7 @@
                 if (!isDynamic) initBody.totalChunks = totalChunks;
                 if (password) initBody.password = password;
                 if (batchId) initBody.batchId = batchId;
+                if (batchId && batchPath(file)) initBody.relativePath = batchPath(file);
                 if (isVoiceNote(file)) initBody.voiceNote = true;
                 if (wantsAiFlag(file)) initBody.aiGenerated = wantsAiFlag(file);
                 if (keepLocation()) initBody.keepLocation = true;

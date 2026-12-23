@@ -70,6 +70,27 @@ button{font:inherit; color:inherit;}
   will-change:transform;
 }
 .disc::after{content:''; position:absolute; left:50%; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#03070a; box-shadow:inset 0 0 0 2px rgba(255,255,255,.15);}
+/* the cover from the file as a record: grooves, a rim and the spindle hole; .still = a plain square cover */
+.disc img{display:block; width:100%; height:100%; object-fit:cover; border-radius:inherit;}
+.disc.has-cover{
+  width:min(236px,62vw); height:auto; aspect-ratio:1; background:none;
+  box-shadow:0 0 44px rgba(0,0,0,.55), 0 0 34px rgba(132,85,255,.22);
+}
+.disc.has-cover::before{
+  content:''; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px rgba(255,255,255,.11);
+  background:radial-gradient(circle closest-side,transparent 52%,rgba(0,0,0,.18) 60%,transparent 64%,rgba(0,0,0,.14) 74%,transparent 80%,rgba(0,0,0,.16) 92%,transparent 100%);
+}
+.disc.has-cover::after{width:15%; height:15%; margin:0; transform:translate(-50%,-50%); background:#0b0e14; box-shadow:0 0 0 5px rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.12);}
+.disc.still{border-radius:22px;}
+.disc.still::before{background:none;}
+.disc.still::after{display:none;}
+.cover-btn{position:absolute; top:16px; right:16px;}
+
+.song{width:100%; margin-top:-12px; display:flex; flex-direction:column; gap:3px; text-align:center;}
+.song > div{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+#songArtist{font-size:.92rem; font-weight:600;}
+#songAlbum{font-size:.8rem; color:var(--text-secondary);}
+#songFile{margin-top:3px; font:.66rem var(--mono); color:var(--text-secondary); opacity:.8;}
 
 @property --mq-fade-l{syntax:'<length>'; inherits:false; initial-value:0px;}
 @property --mq-fade-r{syntax:'<length>'; inherits:false; initial-value:0px;}

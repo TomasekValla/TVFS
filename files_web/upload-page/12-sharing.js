@@ -27,6 +27,7 @@
                 : 'Anyone who has the link can open it.';
             var sec = document.getElementById('accessSection');
             if (sec) sec.style.display = state.tier > 0 ? '' : 'none'; // not for the host login
+            updateBatchName();
         }
         // Settings: what "Who can open" starts with
         var tvfsOnlyDefaultSwitch = wireTriSwitch('tvfsUsersOnlyFeatureSwitch', function (val) {
@@ -112,17 +113,9 @@
         var PROTECTED_CHUNK_SIZE = 25 * 1024 * 1024;
         var PROTECTED_CHUNK_THRESHOLD = 25 * 1024 * 1024;
 
-        // Styled label for TVFS Users Only shares — same markdown-link idea
-        // the main (non-protected) uploader uses for its "styled" auto-copy
-        // mode ([Label](url), unfurls nicely wherever it's pasted), just
-        // built client-side instead of server-side: protected shares don't
-        // need media probing (no thumbnails/duration for this mode), we
-        // already have every filename and size sitting right here in `files`.
-        function buildProtectedStyledLink(link, files) {
-            var totalSize = files.reduce(function (sum, f) { return sum + f.size; }, 0);
-            var namePart = files.length === 1 ? files[0].name : (files.length + ' files');
-            var label = namePart + ' | ' + fmtBytes(totalSize) + ' | ' + ((window.TVFS_INSTANCE && window.TVFS_INSTANCE.name) || 'TomasekValla Filestream System') + ' Users Exclusive Sharing';
-            return '[' + label + '](' + link + ')';
+        // Says nothing about the files: whoever may open the link sees the names there
+        function buildProtectedStyledLink(link) {
+            return '[TVFS Users Only](' + link + ')';
         }
 
         function renderProtectedShareResult(data, files, pairingEnabled) {
@@ -156,7 +149,7 @@
             // poll, both copy buttons can just be shown right away, exactly
             // like the regular flow's copyLinkBtn + copyStyledBtn pair. Which
             // one (if any) gets auto-copied still depends on state.autoCopyMode.
-            state.styledLink = buildProtectedStyledLink(effectiveLink, files);
+            state.styledLink = buildProtectedStyledLink(effectiveLink);
             els.copyStyledBtn.style.display = 'inline-flex';
             els.copyStyledBtn.disabled = false;
 

@@ -119,6 +119,20 @@ function patchEntry(username, fileId, fields) {
     saveUserStateSync(username, state);
 }
 
+// The same fields for several entries, written once
+function patchEntries(username, fileIds, fields) {
+    if (!username) return;
+    const state = loadUserState(username);
+    const ids = new Set(fileIds);
+    for (const file of state.files.filter(f => ids.has(f.id)).reverse()) {
+        Object.assign(file, fields);
+        state.version += 1;
+        state.log.push({ v: state.version, type: 'add', entry: file });
+    }
+    if (state.log.length > MAX_LOG_ENTRIES) state.log = state.log.slice(-MAX_LOG_ENTRIES);
+    saveUserStateSync(username, state);
+}
+
 // Prune entries older than the retention window so the per-user file (and the
 // log) doesn't grow forever. Call this from cleanup.js's periodic run.
 function pruneOldEntries(username) {
@@ -173,6 +187,7 @@ function getDiffSince(username, sinceVersion) {
 
 module.exports = {
     patchEntry,
+    patchEntries,
     recordUpload,
     recordRemoval,
     patchThumbnail,

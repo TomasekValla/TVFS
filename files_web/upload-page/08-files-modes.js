@@ -11,6 +11,7 @@
                     showError('File "' + f.name + '" exceeds 10 GB limit');
                     continue;
                 }
+                var folder = (f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
                 var parts = splitNameExt(f.name);
                 var ext = parts.ext;
                 // No extension — try to sniff from MIME
@@ -26,7 +27,7 @@
                     parts = splitNameExt(guessedName);
                     ext = parts.ext;
                 }
-                selectedFiles.push({ file: f, customName: parts.base, ext: ext, anon: false, anonName: null });
+                selectedFiles.push({ file: f, customName: parts.base, ext: ext, anon: false, anonName: null, folder: folder });
             }
             renderFileList();
         }
@@ -40,7 +41,8 @@
                         if (ext) {
                             var name = parts.base + (parts.ext || ext);
                             if (!parts.ext) f = new File([f], name, { type: f.type, lastModified: f.lastModified });
-                            selectedFiles.push({ file: f, customName: parts.base, ext: parts.ext || ext, anon: false, anonName: null });
+                            selectedFiles.push({ file: f, customName: parts.base, ext: parts.ext || ext, anon: false, anonName: null,
+                                folder: entry.fullPath.split('/').slice(1, -1).join('/') });
                         }
                         // silently skip no-ext files from folder drops (can't show error mid-traversal cleanly)
                         resolve();

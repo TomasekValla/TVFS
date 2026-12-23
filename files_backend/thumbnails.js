@@ -101,4 +101,4 @@ function deleteThumbnail(fileId) {
     }
 }
 
-module.exports = { maybeGenerateThumbnail, deleteThumbnail, THUMB_DIR };
+module.exports = { maybeGenerateThumbnail, tooLarge, deleteThumbnail, THUMB_DIR };

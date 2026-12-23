@@ -4,10 +4,18 @@
         // ============================================================
         // FILE LIST RENDERING
         // ============================================================
+        // The name of a batch: only for several files behind a public link
+        function updateBatchName() {
+            var box = document.getElementById('batchName');
+            box.hidden = selectedFiles.length < 2 || isTvfsOnlyModeActive();
+            if (!selectedFiles.length) box.value = '';
+        }
+
         function renderFileList() {
             setTimeout(applyExpiryLimits, 0);
             if (typeof updateAiSection === 'function') updateAiSection();
             els.errorDisplay.style.display = 'none';
+            updateBatchName();
             if (selectedFiles.length === 0) {
                 // the "shared from another app" note belongs to the files it announced: gone with them
                 var sharedNote = document.getElementById('sharedNotice');

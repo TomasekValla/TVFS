@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TVFS — Protected Share</title>
+<title>TVFS Users Only</title>
+__PREVIEW_TAGS__
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@500;600&display=swap');
     :root{
@@ -231,6 +232,8 @@
                 row.className = 'file-row';
                 const toolLabel = f.category === 'audio' ? '🎵 Player'
                     : (f.category === 'text' || f.category === 'md') ? '📖 Reader'
+                    : f.category === 'image' ? '🖼️ View'
+                    : f.category === 'video' ? '🎬 Player'
                     : null;
                 row.innerHTML = `
                     <span class="file-name">${escapeHtml(f.name)}</span>
@@ -246,11 +249,7 @@
                     a.click();
                     a.remove();
                 };
-                // Reader/player pages carry no secret — access is gated by
-                // the tvfs_token session cookie on the /file/:index fetch
-                // inside them, same as the download button below. That
-                // means these links also work directly (no landing-page
-                // click-through) for anyone already logged in.
+                // the page behind the link asks for the login itself, so it can be shared too
                 if (toolLabel) {
                     row.querySelector('.tool-btn').onclick = () => {
                         window.open(f.toolLink, '_blank');

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#03070a">
+<title>__NAME__ — TVFS Users Only Image Viewer</title>
+<link rel="stylesheet" href="__FONTS__">
+<style>
+:root{
+  --bg-color:#03070a;
+  --bg-gradient:
+    radial-gradient(ellipse 80% 60% at 20% -10%, rgba(132,85,255,.18), transparent),
+    radial-gradient(ellipse 70% 50% at 100% 110%, rgba(0,230,189,.12), transparent);
+  --glass-bg:rgba(28,32,42,.38);
+  --glass-strong:rgba(16,19,27,.72);
+  --glass-border:rgba(255,255,255,.14);
+  --text-main:#fff;
+  --text-secondary:#9aa6bd;
+  --accent-primary:#b083ff;
+  --accent-secondary:#2fffc4;
+  --accent-gradient:linear-gradient(135deg,#00e6bd 0%,#8455ff 100%);
+  --input-bg:rgba(15,12,28,.35);
+  --shadow-xl:0 30px 70px -15px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.05) inset;
+  --status-good:#2fffc4; --status-warn:#ffd866; --status-bad:#ff6b6b;
+  --spring:cubic-bezier(.34,1.7,.5,1);
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;}
+body{margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; color:var(--text-main); background-color:var(--bg-color); background-image:var(--bg-gradient); font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
+header{display:flex; align-items:center; gap:14px; padding:14px 18px;}
+header a{flex:0 0 auto; display:inline-flex; align-items:center; height:36px; padding:0 14px; border-radius:12px; background:var(--glass-bg); border:1px solid var(--glass-border); color:var(--text-main); font-size:.82rem; font-weight:600; text-decoration:none;}
+header a:hover{border-color:var(--accent-secondary); color:var(--accent-secondary);}
+.t{flex:1; min-width:0; text-align:center;}
+.t b,.t span{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.t b{font-size:.95rem;}
+.t span{margin-top:2px; font:.68rem var(--mono); color:var(--text-secondary);}
+#stage{flex:1; min-height:0; overflow:auto; display:flex; padding:0 18px 18px;}
+#img{margin:auto; max-width:100%; max-height:100%; border-radius:10px; cursor:zoom-in;}
+#stage.full #img{max-width:none; max-height:none; cursor:zoom-out;}
+#err{display:none; margin:auto; color:var(--text-secondary); text-align:center;}
+</style>
+</head>
+<body>
+<header>
+  <a href="__BACK__">Back</a>
+  <div class="t"><b title="__NAME__">__NAME__</b><span id="info">__SIZE__</span></div>
+  <a href="__URL__" download="__NAME__">Download</a>
+</header>
+<div id="stage"><img id="img" src="__URL__" alt="__NAME__"><p id="err">This browser cannot show the picture. Download it instead.</p></div>
+<script>
+(function(){
+  var img = document.getElementById('img'), stage = document.getElementById('stage'), info = document.getElementById('info');
+  function ready(){ if (img.naturalWidth) info.textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' · ' + info.textContent; }
+  if (img.complete && img.naturalWidth) ready(); else img.addEventListener('load', ready, { once: true });
+  img.addEventListener('error', function(){ img.style.display = 'none'; document.getElementById('err').style.display = 'block'; });
+  // click: real size around the clicked point, and back
+  img.addEventListener('click', function(e){
+    var r = img.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    if (!stage.classList.toggle('full')) return;
+    stage.scrollLeft = x * img.offsetWidth - stage.clientWidth / 2;
+    stage.scrollTop = y * img.offsetHeight - stage.clientHeight / 2;
+  });
+})();
+</script>
+</body>
+</html>

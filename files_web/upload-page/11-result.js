@@ -418,12 +418,15 @@
                     category: fr.type || 'file',
                     size: fr.size || null,
                     uploadedAt: Date.now(),
-                    expiresAt: expiresAt
+                    expiresAt: expiresAt,
+                    batchId: batchData.batchId,
+                    batchName: batchData.name,
+                    batchLink: batchData.link || batchData.landingPage
                 });
             });
 
             els.resultCard.style.display = 'block';
-            els.resultTitle.textContent = 'Batch Upload Successful';
+            els.resultTitle.textContent = batchData.name ? batchData.name + ' uploaded' : 'Batch Upload Successful';
 
             var landingLink = batchData.link || batchData.landingPage || '';
             els.resultLink.textContent = landingLink;

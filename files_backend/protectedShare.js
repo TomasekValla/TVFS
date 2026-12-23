@@ -42,6 +42,8 @@ const requestLogger = require('./requestLogger');
 const publicUrls = require('./publicUrls');
 const uploadRouter = require('./upload'); // for uploadRouter.authenticateRequest, .issueLoginCookie, .generateTextReaderHtml, .generateMdReaderHtml
 const audioPlayerLib = require('./audioPlayer'); // for the full BPM/waveform player, same one normal uploads get
+const videoPlayerLib = require('./videoPlayer');
+const viewer = require('./protectedViewer');
 const { findUser, sha256 } = require('./userIdentity');
 
 const router = express.Router();
@@ -176,10 +178,13 @@ const EXT_MIME_FALLBACK = {
     '.flac': 'audio/flac',
     '.aac': 'audio/aac',
     '.m4a': 'audio/mp4',
-    '.webm': 'audio/webm'
+    '.webm': 'video/webm',
+    '.mp4': 'video/mp4', '.m4v': 'video/x-m4v', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.ogv': 'video/ogg',
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
+    '.bmp': 'image/bmp', '.svg': 'image/svg+xml'
 };
 function guessMimeType(relativePath, providedMimeType) {
-    if (providedMimeType) return providedMimeType;
+    if (providedMimeType && providedMimeType !== 'application/octet-stream') return providedMimeType;
     const ext = path.extname(relativePath).toLowerCase();
     return EXT_MIME_FALLBACK[ext] || null;
 }
@@ -188,6 +193,8 @@ function detectToolCategory(relativePath, mimeType) {
     if (mimeType === 'text/markdown' || lower.endsWith('.md')) return 'md';
     if (mimeType === 'text/plain' || lower.endsWith('.txt')) return 'text';
     if (mimeType && mimeType.split('/')[0] === 'audio') return 'audio';
+    if (mimeType && mimeType.split('/')[0] === 'image') return 'image';
+    if (videoPlayerLib.isPlayable(mimeType)) return 'video';
     return null;
 }
 
@@ -210,7 +217,7 @@ try {
 }
 function buildProtectedLandingHtml(shareId) {
     if (!PROTECTED_LANDING_TEMPLATE) throw new Error('protected-landing.html template not loaded');
-    return PROTECTED_LANDING_TEMPLATE.replace('__SHARE_ID_JSON__', JSON.stringify(shareId));
+    return PROTECTED_LANDING_TEMPLATE.replace('__PREVIEW_TAGS__', viewer.PREVIEW_TAGS).replace('__SHARE_ID_JSON__', JSON.stringify(shareId));
 }
 
 // ─── Multer ──────────────────────────────────────────────────────────────
@@ -239,14 +246,7 @@ async function finalizeShare(shareId, shareDir, fileEntries, totalSize, owner, e
     fs.writeFileSync(pagePath, buildProtectedLandingHtml(shareId));
     const link = publicUrls.pageUrl(`/files/protected/pages/${pageFilename}`);
 
-    // Give text/markdown/audio files their own dedicated, gated reader/
-    // player — distinct branding ("TVFS Users Only Reader"/"...Audio
-    // Player") and each with its own login gate built in, exactly like
-    // the landing page (silent session check → username/password form →
-    // "stay logged in?" popup). Nothing is fetched — no text, no audio
-    // byte, not even file metadata — until that gate passes. These are
-    // NOT the same generators normal public uploads get; those never
-    // require a login at all, which is the entire problem this avoids.
+    // Files a browser can show get a viewer link. The page behind it is an empty login gate (see protectedViewer.js).
     for (const entry of fileEntries) {
         const mimeType = guessMimeType(entry.relativePath, entry.mimeType);
         const category = detectToolCategory(entry.relativePath, mimeType);
@@ -255,30 +255,15 @@ async function finalizeShare(shareId, shareDir, fileEntries, totalSize, owner, e
         entry.toolPagePath = null;
         if (!category) continue;
 
-        const baseName = path.basename(entry.relativePath);
-        const contentUrl = publicUrls.pageUrl(`/api/protected/${shareId}/file/${entry.index}`);
-
         try {
-            if (category === 'text' || category === 'md') {
-                const html = category === 'md'
-                    ? uploadRouter.generateProtectedMdReaderHtml(contentUrl, baseName, shareId, link)
-                    : uploadRouter.generateProtectedTextReaderHtml(contentUrl, baseName, shareId, link);
-                const toolFilename = `${shareId}_${entry.index}_reader.html`;
-                const toolPagePath = path.join(SHARE_TOOLS_DIR, toolFilename);
-                fs.writeFileSync(toolPagePath, html);
-                entry.toolLink = publicUrls.pageUrl(`/files/protected/tools/${toolFilename}`);
-                entry.toolPagePath = toolPagePath;
-            } else if (category === 'audio') {
-                const result = await audioPlayerLib.maybeCreateProtectedAudioPlayer(
-                    baseName, mimeType, entry.path, SHARE_TOOLS_DIR, contentUrl, shareId, link
-                );
-                if (result) {
-                    entry.toolLink = publicUrls.pageUrl(`/files/protected/tools/${result.playerFilename}`);
-                    entry.toolPagePath = result.playerPath;
-                }
-            }
+            if (category === 'audio') entry.audio = await audioPlayerLib.describe(entry.path);
+            const toolFilename = `${shareId}_${entry.index}_view.html`;
+            const toolPagePath = path.join(SHARE_TOOLS_DIR, toolFilename);
+            fs.writeFileSync(toolPagePath, viewer.gatePage(shareId, entry.index));
+            entry.toolLink = publicUrls.pageUrl(`/files/protected/tools/${toolFilename}`);
+            entry.toolPagePath = toolPagePath;
         } catch (e) {
-            console.error(`⚠️  [PROTECTED SHARE] Failed to build tool page for ${entry.relativePath}:`, e.message);
+            console.error(`⚠️  [PROTECTED SHARE] Failed to build the viewer page for ${entry.relativePath}:`, e.message);
         }
     }
 
@@ -721,6 +706,29 @@ router.get('/:id/file/:index', (req, res) => {
     });
 });
 
+// ─── GET /api/protected/:id/view/:index — the viewer page, behind the same login as the file ───
+router.get('/:id/view/:index', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const entry = getShare(req.params.id);
+    if (!entry) return res.status(404).json({ error: 'Not found or expired' });
+    const auth = uploadRouter.authenticateRequest(req);
+    if (!auth.valid || auth.tier < 1) return res.status(403).json({ error: 'Not logged in' });
+    const file = entry.files[parseInt(req.params.index, 10)];
+    try {
+        const html = file && await viewer.viewerPage({
+            file,
+            url: publicUrls.pageUrl(`/api/protected/${entry.id}/file/${file.index}`),
+            backUrl: publicUrls.pageUrl(`/files/protected/pages/${entry.id}.html`),
+            readers: { text: uploadRouter.generateTextReaderHtml, md: uploadRouter.generateMdReaderHtml },
+        });
+        if (!html) return res.status(400).json({ error: 'This file has no viewer' });
+        res.type('html').send(html);
+    } catch (e) {
+        console.error('⚠️  [PROTECTED VIEWER]', e.message);
+        res.status(500).json({ error: 'The viewer could not be made' });
+    }
+});
+
 // Files, landing page and per-file reader/player pages of one share
 function removeShareFiles(entry) {
     try { if (entry.dir && fs.existsSync(entry.dir)) fs.rmSync(entry.dir, { recursive: true, force: true }); } catch (e) {}
@@ -747,6 +755,12 @@ router.delete('/:id', (req, res) => {
     requestLogger.logEvent(req, 'protected_share_deleted', { shareId: entry.id, username: owner.username });
     res.json({ deleted: true });
 });
+
+// Viewer pages from before the empty login gate had the file name in their title
+for (const entry of Object.values(registry.shares)) for (const f of entry.files || []) {
+    if (!f.toolPagePath || f.toolPagePath.endsWith('_view.html') || !fs.existsSync(f.toolPagePath)) continue;
+    try { fs.writeFileSync(f.toolPagePath, viewer.gatePage(entry.id, f.index)); } catch (e) {}
+}
 
 function sweepExpired() {
     const now = Date.now();

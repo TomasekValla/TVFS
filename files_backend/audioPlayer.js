@@ -5,6 +5,7 @@ const path = require('path');
 const mediaQueue = require('./mediaQueue');
 const { analyzeAudio } = require('./bpmAnalyzer');
 const safeFs = require('./safeFs');
+const songInfo = require('./songInfo');
 const appOffer = require('./appOffer');
 
 const FONTS_CSS_URL = require('./publicUrls').pageUrl('/fonts/fonts.css');
@@ -196,144 +197,14 @@ function formatMetaSummary(meta) {
     ].filter(Boolean).join(' · ');
 }
 
-// ─── TVFS Users Only login gate ─────────────────────────────────────────────
-const GATE_CSS = `
-.gate-overlay{position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center; background:rgba(3,7,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); padding:20px;}
-.gate-overlay.hidden{display:none;}
-.gate-card{width:100%; max-width:360px; background:var(--glass-strong); border:1px solid var(--glass-border); border-radius:20px; padding:30px 24px; text-align:center; box-shadow:var(--shadow-xl);}
-.gate-lock{font-size:2rem; margin-bottom:8px;}
-.gate-card h2{margin:0 0 4px; font-family:'Space Grotesk','Inter',sans-serif; font-size:1rem; letter-spacing:.08em; text-transform:uppercase; color:var(--text-main);}
-.gate-card h2 span{color:var(--accent-secondary);}
-.gate-sub{color:var(--text-secondary); font-size:.82rem; margin-bottom:18px;}
-.gate-field{text-align:left; margin-bottom:12px;}
-.gate-field label{display:block; font-size:.7rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-secondary); margin-bottom:6px;}
-.gate-field input{width:100%; padding:12px 13px; border-radius:12px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-main); font:inherit; font-size:.9rem;}
-.gate-field input:focus{outline:none; border-color:var(--accent-primary); box-shadow:0 0 0 3px rgba(176,131,255,.15);}
-#gateLoginBtn{width:100%; padding:12px; border-radius:12px; border:none; background:var(--accent-gradient); color:#04101c; font:inherit; font-weight:700; font-size:.9rem; cursor:pointer; margin-top:4px;}
-#gateLoginBtn:disabled{opacity:.5; cursor:default;}
-.gate-msg{font-size:.78rem; margin-top:10px; min-height:1.1em; color:var(--status-bad);}
-.stay-overlay{position:fixed; inset:0; background:rgba(3,7,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:45; opacity:0; pointer-events:none; transition:opacity .15s;}
-.stay-overlay.visible{opacity:1; pointer-events:auto;}
-.stay-card{background:var(--glass-strong); border:1px solid var(--glass-border); border-radius:20px; padding:28px 24px; max-width:340px; width:90%; text-align:center; box-shadow:var(--shadow-xl);}
-.stay-card h3{margin:0 0 8px; font-size:1rem;}
-.stay-card p{color:var(--text-secondary); font-size:.82rem; margin:0 0 16px;}
-.stay-yes-btn{width:100%; padding:12px; border-radius:12px; border:none; background:var(--accent-gradient); color:#04101c; font:inherit; font-weight:700; font-size:.88rem; cursor:pointer; margin-bottom:8px;}
-.stay-no-btn{width:100%; padding:11px; border-radius:12px; border:1px solid var(--glass-border); background:transparent; color:var(--text-secondary); font:inherit; font-size:.82rem; cursor:pointer;}`;
-
-const GATE_HTML = `
-<div class="gate-overlay" id="gateOverlay">
-  <div class="gate-card">
-    <div class="gate-lock">🔒</div>
-    <h2>TVFS <span>Users Only</span></h2>
-    <div class="gate-sub" id="gateSub">Checking your session…</div>
-    <div id="gateForm" class="hidden">
-      <div class="gate-field"><label>TVFS username</label><input type="text" id="gateUsername" autocomplete="username"></div>
-      <div class="gate-field"><label>TVFS password</label><input type="password" id="gatePassword" autocomplete="current-password"></div>
-      <button id="gateLoginBtn">Log in</button>
-      <div class="gate-msg" id="gateMsg"></div>
-    </div>
-  </div>
-</div>
-
-<div class="stay-overlay" id="stayOverlay">
-  <div class="stay-card">
-    <h3>✅ Password Verified</h3>
-    <p>Stay logged in on this device? You can log out any time from the main upload page.</p>
-    <button class="stay-yes-btn" id="stayYesBtn">Yes, stay logged in</button>
-    <button class="stay-no-btn" id="stayNoBtn">No, just this session</button>
-  </div>
-</div>`;
-
-// No audio byte is requested until this succeeds. Auth is the exact same
-// tvfs_token session cookie the rest of the site uses (checked via
-// /api/protected/{shareId}/login), never a token in this page's URL.
-function gateJs(shareId) {
-    return `
-(function(){
-'use strict';
-var GATE_API = '/api/protected/' + ${safeScriptJson(shareId)};
-var gateOverlay = document.getElementById('gateOverlay');
-var gateSub = document.getElementById('gateSub');
-var gateForm = document.getElementById('gateForm');
-var gateUsername = document.getElementById('gateUsername');
-var gatePassword = document.getElementById('gatePassword');
-var gateLoginBtn = document.getElementById('gateLoginBtn');
-var gateMsg = document.getElementById('gateMsg');
-var stayOverlay = document.getElementById('stayOverlay');
-
-function revealPlayer(){
-  gateOverlay.classList.add('hidden');
-  window.TVFSPlayer.setSource(window.TVFS_PLAYER.audioUrl);
-}
-
-function showGateForm(msg){
-  gateSub.textContent = 'Log in with your TVFS account to listen.';
-  gateForm.classList.remove('hidden');
-  gateMsg.textContent = msg || '';
-}
-
-async function silentCheck(){
-  try {
-    var res = await fetch(GATE_API + '/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({})
-    });
-    if (res.ok) { revealPlayer(); return; }
-  } catch (e) { /* fall through to gate */ }
-  showGateForm();
-}
-
-gateLoginBtn.addEventListener('click', async function(){
-  gateMsg.textContent = '';
-  var username = gateUsername.value.trim();
-  var password = gatePassword.value;
-  if (!username || !password) { gateMsg.textContent = 'Enter both fields'; return; }
-  gateLoginBtn.disabled = true;
-  try {
-    var res = await fetch(GATE_API + '/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ username: username, password: password })
-    });
-    var data = await res.json();
-    if (!res.ok) { gateMsg.textContent = data.error || 'Login failed'; gateLoginBtn.disabled = false; return; }
-    revealPlayer();
-    showStayLoggedInPopup(username, password);
-  } catch (e) {
-    gateMsg.textContent = 'Network error';
-    gateLoginBtn.disabled = false;
-  }
-});
-
-function showStayLoggedInPopup(username, password){
-  stayOverlay.classList.add('visible');
-  document.getElementById('stayYesBtn').onclick = function(){ rememberLogin(username, password, true); };
-  document.getElementById('stayNoBtn').onclick = function(){ rememberLogin(username, password, false); };
-}
-
-// Upgrades the session /login already set (24h) to the persistent 1-year
-// one, via the exact same endpoint the main upload page uses.
-async function rememberLogin(username, password, remember){
-  stayOverlay.classList.remove('visible');
-  if (!remember) return;
-  try {
-    await fetch('/api/auth', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-      body: JSON.stringify({ username: username, password: password, remember: true })
-    });
-  } catch (e) { /* playback already works regardless — this is best-effort */ }
-}
-
-silentCheck();
-})();`;
-}
-
 // ─── Page template (shared by the public and the TVFS Users Only player) ────
-// opts.share: { shareId } for the gated variant, null for the public one.
-function buildPlayerHtml({ audioUrl, originalName, meta, backUrl, share }) {
+// usersOnly: the page of a Users Only share; the server sends it only to logged-in users (protectedViewer.js)
+function buildPlayerHtml({ audioUrl, originalName, meta, backUrl, usersOnly }) {
     const font = fontForBpm(meta.bpm);
     const durationLabel = formatDuration(meta.durationSec);
     const metaBits = formatMetaSummary(meta);
     const title = originalName.replace(/\.[^./]+$/, '');
-    const brand = share ? 'TVFS Users Only' : 'TVFS';
+    const brand = usersOnly ? 'TVFS Users Only' : 'TVFS';
     const CLIENT = client();
     const cfg = {
         audioUrl,
@@ -343,7 +214,8 @@ function buildPlayerHtml({ audioUrl, originalName, meta, backUrl, share }) {
         sampleRateHz: Number.isFinite(meta.sampleRateHz) ? meta.sampleRateHz : null,
         bitDepth: Number.isFinite(meta.bitDepth) ? meta.bitDepth : null,
         exportName: originalName.replace(/.[^./]+$/, ''),
-        gated: !!share,
+        fileName: originalName,
+        song: meta.song || null,
         icons: { play: ICONS.play, pause: ICONS.pause, volume: ICONS.volume, mute: ICONS.mute },
     };
 
@@ -358,23 +230,25 @@ function buildPlayerHtml({ audioUrl, originalName, meta, backUrl, share }) {
 <style>
 :root{ --track-font:${font.stack}; }
 ${CLIENT.css}
-${share ? GATE_CSS : appOffer.css()}
+${usersOnly ? '' : appOffer.css()}
 </style>
 </head>
 <body>
-${share ? '' : appOffer.html({ audio: true })}
+${usersOnly ? '' : appOffer.html({ audio: true })}
 <canvas id="vis"></canvas>
 
 <header class="topbar">
   <a class="icon-btn back" href="${escapeHtml(backUrl)}" title="Back">${ICONS.back}</a>
-  <h1>${share ? 'TVFS Users Only' : 'TVFS'} <span>Audio Player</span></h1>
+  <h1>${brand} <span>Audio Player</span></h1>
   <button class="icon-btn" id="btnHelp" title="How to use the player">${ICONS.help}</button>
 </header>
 
 <main class="shell">
   <section class="glass player" id="playerCard">
+    <button class="icon-btn small cover-btn hidden" id="btnCover" aria-pressed="false">${ICONS.disc}</button>
     <div class="disc" id="disc"></div>
     <div class="title" id="title"><span class="mq-inner" id="titleInner">${escapeHtml(title)}</span></div>
+    <div class="song hidden" id="song"><div id="songArtist"></div><div id="songAlbum"></div><div id="songFile"></div></div>
 
     <div class="seekwrap">
       <input type="range" class="seek" id="seek" min="0" max="1000" value="0" aria-label="Seek">
@@ -432,7 +306,6 @@ ${share ? '' : appOffer.html({ audio: true })}
   </div>
 </div>
 <div class="eq-menu" id="eqMenu" role="menu"></div>
-${share ? GATE_HTML : ''}
 
 <audio id="audio" preload="metadata"></audio>
 
@@ -444,7 +317,6 @@ ${CLIENT.flac}
 <script>
 ${CLIENT.js}
 </script>
-${share ? `<script>${gateJs(share.shareId)}</script>` : ''}
 </body>
 </html>`;
 }
@@ -524,13 +396,8 @@ function generateVoicePlayerHtml(audioUrl, meta, peaks, uploadedAt) {
     return buildVoiceHtml({ audioUrl, meta: meta || {}, peaks, uploadedAt });
 }
 
-function generateAudioPlayerHtml(audioUrl, originalName, meta, backUrl) {
-    return buildPlayerHtml({ audioUrl, originalName, meta, backUrl: backUrl || '/upload.html', share: null });
-}
-
-function generateProtectedAudioPlayerHtml(audioUrl, originalName, meta, shareId, landingUrl) {
-    // landingUrl is always present — every protected player belongs to a share
-    return buildPlayerHtml({ audioUrl, originalName, meta, backUrl: landingUrl, share: { shareId } });
+function generateAudioPlayerHtml(audioUrl, originalName, meta, backUrl, usersOnly = false) {
+    return buildPlayerHtml({ audioUrl, originalName, meta, backUrl: backUrl || '/upload.html', usersOnly });
 }
 
 // storedFilename: filename as saved on disk (in files/audio/)
@@ -589,6 +456,7 @@ async function maybeCreateAudioPlayer(storedFilename, originalName, mimeType, fi
             if (wf && !(meta.durationSec > 0)) meta.durationSec = wf.durationSec;
             html = generateVoicePlayerHtml(publicAudioUrl, meta, wf ? wf.peaks : null, Date.now());
         } else {
+            meta.song = await songInfo.read(filePath);
             html = generateAudioPlayerHtml(publicAudioUrl, originalName, meta, backUrl);
         }
     } catch (e) {
@@ -609,48 +477,22 @@ async function maybeCreateAudioPlayer(storedFilename, originalName, mimeType, fi
     };
 }
 
-// TVFS Users Only variant — same BPM/waveform engine, distinct branding,
-// and gated: no audio byte, no metadata request, nothing loads until the
-// visitor is actually logged in as a TVFS user (checked via the share's
-// /login endpoint using the real tvfs_token session cookie).
-// contentUrl: the share's /api/protected/{shareId}/file/{index} endpoint.
-// landingUrl: the share's landing page, used for the back link.
-async function maybeCreateProtectedAudioPlayer(originalName, mimeType, filePath, playersDir, contentUrl, shareId, landingUrl) {
-    const isAudio = mimeType && mimeType.split('/')[0] === 'audio';
-    if (!isAudio) return null;
-
-    if (!fs.existsSync(playersDir)) fs.mkdirSync(playersDir, { recursive: true });
-
-    const slug = originalName.replace(/\.[^.]+$/, '').replace(/[^\w\-]/g, '_').replace(/_+/g, '_').slice(0, 40) || 'track';
+// Everything the player page shows about a track; slow (tempo and loudness), so a share does it once, at upload
+async function describe(filePath) {
     let meta;
-    try {
-        meta = await analyzeAudio(filePath);
-    } catch (e) {
-        console.error('⚠️  [PROTECTED AUDIO PLAYER] Metadata/BPM analysis failed:', e.message);
+    try { meta = await analyzeAudio(filePath); } catch (e) {
+        console.error('⚠️  [AUDIO PLAYER] Metadata/BPM analysis failed:', e.message);
         meta = { codec: null, bitrateKbps: null, sampleRateHz: null, channels: null, durationSec: null, bpm: null };
     }
     meta.lufs = await measureLoudness(filePath);
-
-    let html;
-    try {
-        html = generateProtectedAudioPlayerHtml(contentUrl, originalName, meta, shareId, landingUrl);
-    } catch (e) {
-        console.error('⚠️  [PROTECTED AUDIO PLAYER] Player page could not be generated:', e.message);
-        return null;
-    }
-    // Same-named tracks in one share (different folders) share slug + shareId: never overwrite
-    const { filename: playerFilename, filePath: playerPath } =
-        safeFs.writeFileUnique(playersDir, `${slug}_${shareId}_player.html`, html);
-
-    return { playerFilename, playerPath, html, meta, font: fontForBpm(meta.bpm) };
+    return meta;
 }
 
-module.exports = {
+module.exports = { computeVoicePeaks,
     maybeCreateAudioPlayer,
     generateAudioPlayerHtml,
     generateVoicePlayerHtml,
-    maybeCreateProtectedAudioPlayer,
-    generateProtectedAudioPlayerHtml,
+    describe,
     fontForBpm,
     formatMetaSummary,
     BPM_FONT_LADDER

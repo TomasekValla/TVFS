@@ -1,5 +1,5 @@
 // TVFS audio player client. Inlined into every generated player page together
-// with window.TVFS_PLAYER (audioUrl, bpm, eqBands, gated, icons).
+// with window.TVFS_PLAYER (audioUrl, bpm, eqBands, song, icons).
 (function(){
 'use strict';
 var CFG = window.TVFS_PLAYER;
@@ -1926,6 +1926,47 @@ function analyse(dt, now){
   }
 }
 
+// ─── Song details and cover ─────────────────────────────────────────────────
+// With a cover inside the file the disc wears it like a record; the button makes it a still square.
+var btnCover = $('btnCover'), hasCover = false;
+var spinCover = prefs.spin === undefined ? !reduceMotion : !!prefs.spin;
+function applyCover(){
+  disc.classList.toggle('still', hasCover && !spinCover);
+  btnCover.classList.toggle('is-off', !spinCover);
+  btnCover.setAttribute('aria-pressed', String(spinCover));
+  btnCover.title = spinCover ? 'Spinning disc: on. Click for a still cover' : 'Spinning disc: off. Click to spin the cover like a record';
+  btnCover.setAttribute('aria-label', 'Spinning disc');
+  if (hasCover && !spinCover) disc.style.transform = '';
+}
+btnCover.addEventListener('click', function(){
+  spinCover = !spinCover;
+  savePrefs({ spin: spinCover });
+  applyCover();
+  visWake();
+});
+function showSong(song){
+  if (!song) return;
+  if (song.title) { $('titleInner').textContent = song.title; setupTitleMarquee(); }
+  var tagged = !!(song.title || song.artist || song.album);
+  [['songArtist', song.artist], ['songAlbum', song.album], ['songFile', tagged ? CFG.fileName : '']].forEach(function(p){
+    var el = $(p[0]);
+    el.textContent = el.title = p[1] || '';
+    el.classList.toggle('hidden', !p[1]);
+  });
+  $('song').classList.toggle('hidden', !tagged);
+  if (!song.cover) return;
+  var img = new Image();
+  img.alt = ''; img.draggable = false;
+  img.onload = function(){
+    disc.insertBefore(img, disc.firstChild);
+    disc.classList.add('has-cover');
+    btnCover.classList.remove('hidden');
+    hasCover = true;
+    applyCover();
+  };
+  img.src = song.cover;
+}
+
 var visT = 0, lastFrame = 0, slowFrames = 0, frameCount = 0, discAngle = 0, swirlAngle = 0;
 var colorCache = new Array(HUES * TIERS);
 // the loop sleeps once playback is paused / ended and the field has faded to rest (no pointer near it either);
@@ -1947,8 +1988,8 @@ function frame(now){
   analyse(dt, now);
 
   // disc spins with the music and pulses on hits
-  if (!audio.paused) discAngle += dt * 60 * speedFactor;
-  disc.style.transform = 'rotate(' + (discAngle % 360).toFixed(2) + 'deg) scale(' + (1 + onset * 0.05 + bassSmooth * 0.03 + drop * 0.05).toFixed(4) + ')';
+  if (!audio.paused) discAngle += dt * (hasCover ? 360 / 7 : 60) * speedFactor;
+  if (!hasCover || spinCover) disc.style.transform = 'rotate(' + (discAngle % 360).toFixed(2) + 'deg) scale(' + (1 + onset * 0.05 + bassSmooth * 0.03 + drop * 0.05).toFixed(4) + ')';
 
   if (!visOn || !P) return;
   // adaptive quality: drop to a lighter field if the device cannot keep up
@@ -2161,5 +2202,6 @@ if (btnExport) btnExport.addEventListener('click', exportTrack);
 
 // ─── Public hooks ───────────────────────────────────────────────────────────
 window.TVFSPlayer = { setSource: setSource, audio: audio };
-if (!CFG.gated) setSource(CFG.audioUrl);
+setSource(CFG.audioUrl);
+showSong(CFG.song);
 })();

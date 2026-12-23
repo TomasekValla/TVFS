@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>TVFS Users Only</title>
+__PREVIEW_TAGS__
+<link rel="stylesheet" href="__FONTS__">
+<style>
+:root{
+  --bg-color:#03070a;
+  --bg-gradient:
+    radial-gradient(ellipse 80% 60% at 20% -10%, rgba(132,85,255,.18), transparent),
+    radial-gradient(ellipse 70% 50% at 100% 110%, rgba(0,230,189,.12), transparent);
+  --glass-bg:rgba(28,32,42,.38);
+  --glass-strong:rgba(16,19,27,.72);
+  --glass-border:rgba(255,255,255,.14);
+  --text-main:#fff;
+  --text-secondary:#9aa6bd;
+  --accent-primary:#b083ff;
+  --accent-secondary:#2fffc4;
+  --accent-gradient:linear-gradient(135deg,#00e6bd 0%,#8455ff 100%);
+  --input-bg:rgba(15,12,28,.35);
+  --shadow-xl:0 30px 70px -15px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.05) inset;
+  --status-good:#2fffc4; --status-warn:#ffd866; --status-bad:#ff6b6b;
+  --spring:cubic-bezier(.34,1.7,.5,1);
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;}
+body{margin:0; min-height:100vh; color:var(--text-main); background-color:var(--bg-color); background-image:var(--bg-gradient); background-attachment:fixed; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
+.hidden{display:none !important;}
+.gate-overlay{position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center; background:rgba(3,7,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); padding:20px;}
+.gate-overlay.hidden{display:none;}
+.gate-card{width:100%; max-width:360px; background:var(--glass-strong); border:1px solid var(--glass-border); border-radius:20px; padding:30px 24px; text-align:center; box-shadow:var(--shadow-xl);}
+.gate-lock{font-size:2rem; margin-bottom:8px;}
+.gate-card h2{margin:0 0 4px; font-family:'Space Grotesk','Inter',sans-serif; font-size:1rem; letter-spacing:.08em; text-transform:uppercase; color:var(--text-main);}
+.gate-card h2 span{color:var(--accent-secondary);}
+.gate-sub{color:var(--text-secondary); font-size:.82rem; margin-bottom:18px;}
+.gate-field{text-align:left; margin-bottom:12px;}
+.gate-field label{display:block; font-size:.7rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-secondary); margin-bottom:6px;}
+.gate-field input{width:100%; padding:12px 13px; border-radius:12px; border:1px solid var(--glass-border); background:var(--input-bg); color:var(--text-main); font:inherit; font-size:.9rem;}
+.gate-field input:focus{outline:none; border-color:var(--accent-primary); box-shadow:0 0 0 3px rgba(176,131,255,.15);}
+#gateLoginBtn{width:100%; padding:12px; border-radius:12px; border:none; background:var(--accent-gradient); color:#04101c; font:inherit; font-weight:700; font-size:.9rem; cursor:pointer; margin-top:4px;}
+#gateLoginBtn:disabled{opacity:.5; cursor:default;}
+.gate-msg{font-size:.78rem; margin-top:10px; min-height:1.1em; color:var(--status-bad);}
+.stay-overlay{position:fixed; inset:0; background:rgba(3,7,10,.86); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:45; opacity:0; pointer-events:none; transition:opacity .15s;}
+.stay-overlay.visible{opacity:1; pointer-events:auto;}
+.stay-card{background:var(--glass-strong); border:1px solid var(--glass-border); border-radius:20px; padding:28px 24px; max-width:340px; width:90%; text-align:center; box-shadow:var(--shadow-xl);}
+.stay-card h3{margin:0 0 8px; font-size:1rem;}
+.stay-card p{color:var(--text-secondary); font-size:.82rem; margin:0 0 16px;}
+.stay-yes-btn{width:100%; padding:12px; border-radius:12px; border:none; background:var(--accent-gradient); color:#04101c; font:inherit; font-weight:700; font-size:.88rem; cursor:pointer; margin-bottom:8px;}
+.stay-no-btn{width:100%; padding:11px; border-radius:12px; border:1px solid var(--glass-border); background:transparent; color:var(--text-secondary); font:inherit; font-size:.82rem; cursor:pointer;}
+</style>
+</head>
+<body>
+<div class="gate-overlay" id="gateOverlay">
+  <div class="gate-card">
+    <div class="gate-lock">🔒</div>
+    <h2>TVFS <span>Users Only</span></h2>
+    <div class="gate-sub" id="gateSub">Checking your session…</div>
+    <div id="gateForm" class="hidden"><form id="gateFormEl">
+      <div class="gate-field"><label for="gateUsername">TVFS username</label><input type="text" id="gateUsername" autocomplete="username"></div>
+      <div class="gate-field"><label for="gatePassword">TVFS password</label><input type="password" id="gatePassword" autocomplete="current-password"></div>
+      <button id="gateLoginBtn">Log in</button>
+      <div class="gate-msg" id="gateMsg"></div>
+    </form></div>
+  </div>
+</div>
+<div class="stay-overlay" id="stayOverlay">
+  <div class="stay-card">
+    <h3>✅ Password Verified</h3>
+    <p>Stay logged in on this device? You can log out any time from the main upload page.</p>
+    <button class="stay-yes-btn" id="stayYesBtn">Yes, stay logged in</button>
+    <button class="stay-no-btn" id="stayNoBtn">No, just this session</button>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+var API = '/api/protected/' + __SHARE_ID__, INDEX = __INDEX__;
+var $ = function(id){ return document.getElementById(id); };
+var gateSub = $('gateSub'), gateForm = $('gateForm'), gateMsg = $('gateMsg'), loginBtn = $('gateLoginBtn');
+
+// the whole viewer comes from the server, now that it knows who is asking
+async function openViewer(){
+  gateForm.classList.add('hidden');
+  gateSub.textContent = 'Opening…';
+  try {
+    var r = await fetch(API + '/view/' + INDEX, { credentials: 'include' });
+    if (r.status === 403) return showForm('Log in again, please.');
+    if (!r.ok) throw new Error();
+    var html = await r.text();
+    document.open(); document.write(html); document.close();
+  } catch (e) { gateSub.textContent = 'This file could not be opened. It may have expired.'; }
+}
+function showForm(msg){
+  gateSub.textContent = 'Log in with your TVFS account to open this.';
+  gateForm.classList.remove('hidden');
+  gateMsg.textContent = msg || '';
+  loginBtn.disabled = false;
+}
+function login(body){
+  return fetch(API + '/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
+}
+login({}).then(function(r){
+  if (r.ok) openViewer();
+  else if (r.status === 404) gateSub.textContent = 'This link has expired.';
+  else showForm();
+}).catch(function(){ showForm(); });
+
+$('gateFormEl').addEventListener('submit', async function(e){
+  e.preventDefault();
+  gateMsg.textContent = '';
+  var username = $('gateUsername').value.trim(), password = $('gatePassword').value;
+  if (!username || !password) { gateMsg.textContent = 'Enter both fields'; return; }
+  loginBtn.disabled = true;
+  try {
+    var r = await login({ username: username, password: password }), data = await r.json();
+    if (!r.ok) { gateMsg.textContent = data.error || 'Login failed'; loginBtn.disabled = false; return; }
+    // the login lasts a day; "yes" makes it the long one of the main page
+    $('stayOverlay').classList.add('visible');
+    $('stayNoBtn').onclick = function(){ $('stayOverlay').classList.remove('visible'); openViewer(); };
+    $('stayYesBtn').onclick = async function(){
+      $('stayOverlay').classList.remove('visible');
+      try { await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ username: username, password: password, remember: true }) }); } catch (e) {}
+      openViewer();
+    };
+  } catch (e) { gateMsg.textContent = 'Network error'; loginBtn.disabled = false; }
+});
+})();
+</script>
+</body>
+</html>

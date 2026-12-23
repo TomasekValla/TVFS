@@ -437,6 +437,15 @@
             background: none; border: none; color: var(--status-bad); font-size: 0.7rem; font-weight: 600;
             cursor: pointer; padding: 4px 8px; border-radius: 8px;
         }
+        .batch-name {
+            width: 100%; box-sizing: border-box; padding: 11px 14px; font: inherit; font-size: 0.88rem; font-weight: 600;
+            color: var(--text-main); background: color-mix(in srgb, var(--batch-name-bg, #0a0e16) 62%, transparent);
+            border: 1px solid color-mix(in srgb, var(--text-main) 28%, transparent); border-radius: 12px; outline: none;
+        }
+        body.light-mode .batch-name { --batch-name-bg: #ffffff; }
+        .batch-name[hidden] { display: none; }
+        .batch-name::placeholder { color: var(--text-main); opacity: 0.72; font-weight: 500; }
+        .batch-name:focus { border-color: var(--accent-primary); box-shadow: 0 0 0 3px rgba(176, 131, 255, 0.15); }
         .file-list-clear:hover { background: rgba(255,118,117,0.1); }
         .file-list { display: flex; flex-direction: column; gap: 4px; max-height: min(320px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
         /* a long list keeps a visible thin scrollbar, so it is clear that more files are below */
@@ -1401,6 +1410,19 @@
             background: var(--glass-bg); border: 1px solid var(--glass-border);
             border-radius: 16px; padding: 9px 12px;
         }
+        /* a narrow column: the buttons get their own line, so the name stays readable */
+        #recentList { container-type: inline-size; }
+        @container (max-width: 340px) {
+            .recent-item { flex-wrap: wrap; row-gap: 4px; }
+            .recent-item > .recent-info { flex: 1 1 calc(100% - 54px); }
+            .recent-item > .recent-batch-toggle { flex-basis: 100%; }
+            .recent-item > .recent-actions { margin-left: auto; }
+        }
+        /* a batch: one card, its files under it when open */
+        .recent-batch-toggle { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        .recent-chevron { display: inline-block; font-size: 1.15em; color: var(--text-secondary); transition: transform 0.15s; }
+        .recent-batch.open .recent-chevron { transform: rotate(90deg); }
+        .recent-batch-files { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0 14px; padding-left: 10px; border-left: 2px solid var(--glass-border); max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
         .recent-item.unfinished { opacity: 0.85; }
         .recent-item.expired { opacity: 0.55; }
         .recent-thumb {

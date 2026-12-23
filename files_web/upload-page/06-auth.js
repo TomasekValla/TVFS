@@ -431,6 +431,36 @@
                 }).catch(function() { btn.disabled = false; });
         }
 
+        function keepBatchForMax(g, btn) {
+            btn.disabled = true;
+            fetch('/api/batch/' + encodeURIComponent(g.id) + '/keep-max', { method: 'POST', credentials: 'include' })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(d) {
+                    if (!d || !d.files) { btn.disabled = false; return; }
+                    var until = {};
+                    d.files.forEach(function(f) { until[f.id] = f.expiresAt; });
+                    saveRecentUploads(loadRecentUploads().map(function(e) { if (until[e.id]) e.expiresAt = until[e.id]; return e; }));
+                    renderRecentSection();
+                }).catch(function() { btn.disabled = false; });
+        }
+
+        function deleteBatch(g, shiftKey) {
+            var n = g.items.length + (g.items.length === 1 ? ' file' : ' files');
+            askToDelete({
+                title: '\uD83D\uDDD1\uFE0F Delete the whole batch?',
+                text: (g.name ? '"' + g.name + '" with ' : 'The batch with ') + n + ' and its page will be permanently deleted from the server right now.',
+                shiftKey: shiftKey
+            }, function() {
+                authedFetch('/api/batch/' + encodeURIComponent(g.id), { method: 'DELETE' })
+                    .then(function(r) {
+                        if (!r.ok) throw new Error();
+                        saveRecentUploads(loadRecentUploads().filter(function(e) { return e.batchId !== g.id; }));
+                        renderRecentSection();
+                    })
+                    .catch(function() { showError('The batch could not be deleted, try again.'); });
+            });
+        }
+
         function deleteFinishedUpload(item, shiftKey) {
             var gone = item.expired || (item.expiresAt && item.expiresAt <= Date.now());
             if (gone) {

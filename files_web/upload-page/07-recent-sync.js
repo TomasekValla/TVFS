@@ -180,7 +180,92 @@
             });
         }
 
+        // The files of one batch are one card: copy, keep or delete all of them, or open it for the single files.
+        var openBatches = {};
+        function groupBatches(list) {
+            var groups = {}, out = [];
+            list.forEach(function(e) {
+                if (!e.batchId || !e.batchLink) { out.push(e); return; }
+                var g = groups[e.batchId];
+                if (!g) {
+                    g = groups[e.batchId] = { kind: 'batch', id: e.batchId, name: e.batchName, link: e.batchLink, items: [], sortAt: 0 };
+                    out.push(g);
+                }
+                g.items.push(e);
+                g.sortAt = Math.max(g.sortAt, e.uploadedAt);
+            });
+            return out;
+        }
+
+        function recentButton(className, title, text, onClick) {
+            var b = document.createElement('button');
+            b.className = 'recent-copy-btn' + (className ? ' ' + className : '');
+            b.title = title;
+            b.setAttribute('aria-label', title);
+            b.textContent = text;
+            b.addEventListener('click', function(e) { onClick(b, e); });
+            return b;
+        }
+
+        function buildBatchCard(g) {
+            var now = Date.now();
+            var alive = g.items.filter(function(e) { return !e.expired && !(e.expiresAt && e.expiresAt <= now); });
+            var open = !!openBatches[g.id];
+            var count = g.items.length + (g.items.length === 1 ? ' file' : ' files');
+            var size = g.items.reduce(function(s, e) { return s + (e.size || 0); }, 0);
+            var name = g.name || count;
+            var wrap = document.createElement('div');
+            wrap.className = 'recent-batch' + (open ? ' open' : '');
+            var row = document.createElement('div');
+            row.className = 'recent-item' + (alive.length ? '' : ' expired');
+
+            var toggle = document.createElement('button');
+            toggle.className = 'recent-batch-toggle';
+            toggle.setAttribute('aria-expanded', String(open));
+            toggle.title = open ? 'Hide the files' : 'Show the files';
+            var pic = alive.filter(function(e) { return e.thumbnail; })[0];
+            var soonest = alive.length ? Math.min.apply(null, alive.map(function(e) { return e.expiresAt || Infinity; })) : 0;
+            toggle.innerHTML = '<span class="recent-thumb">' + (pic
+                ? '<img src="' + escapeHtmlClient(pic.thumbnail) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover;" alt="">'
+                : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>') + '</span>' +
+                '<span class="recent-info"><span class="recent-name" title="' + escapeHtmlClient(name) + '"><span class="recent-chevron">\u25B8</span> ' + escapeHtmlClient(truncateFilename(name)) + '</span>' +
+                '<span class="recent-sub">' + (g.name ? count + ' \u00B7 ' : '') + fmtBytes(size) + '</span>' +
+                '<span class="recent-sub" data-expires-at="' + (isFinite(soonest) ? soonest : 0) + '">' +
+                (alive.length ? 'Will expire in <span class="cd-val">' + (fmtCountdown(soonest - now) || '') + '</span>' : 'Expired') + '</span></span>';
+            toggle.addEventListener('click', function() {
+                if (open) delete openBatches[g.id]; else openBatches[g.id] = true;
+                renderRecentSection();
+            });
+            row.appendChild(toggle);
+
+            var actions = document.createElement('div');
+            actions.className = 'recent-actions';
+            var copy = recentButton('', 'Copy the link of the batch', '\uD83D\uDCC4', function(b) { recentCopy(g.link, b); });
+            var styled = recentButton('', 'Copy styled link of the batch', '\u2728', function(b) {
+                recentCopy('[' + (g.name ? g.name.replace(/[\[\]]/g, '') + ' | ' : '') + count + ' (' + fmtBytes(size) + ')](' + g.link + ')', b);
+            });
+            copy.disabled = styled.disabled = !alive.length;
+            actions.appendChild(copy);
+            actions.appendChild(styled);
+            var longer = state.tier > 0 && alive.some(function(e) {
+                var max = allowedMinutesFor(e.size || 0);
+                return isFinite(max) && e.uploadedAt + max * 60000 > e.expiresAt + 60000;
+            });
+            if (longer) actions.appendChild(recentButton('', 'Keep the whole batch for the maximum length', '\u23F3', function(b) { keepBatchForMax(g, b); }));
+            row.appendChild(actions);
+            row.appendChild(recentButton('recent-delete-btn', alive.length ? 'Delete the whole batch' : 'Remove the expired batch', '\uD83D\uDDD1\uFE0F', function(b, e) { deleteBatch(g, e.shiftKey); }));
+            wrap.appendChild(row);
+            if (open) {
+                var files = document.createElement('div');
+                files.className = 'recent-batch-files';
+                g.items.forEach(function(e) { files.appendChild(buildRecentCard(e)); });
+                wrap.appendChild(files);
+            }
+            return wrap;
+        }
+
         function buildRecentCard(item) {
+            if (item.kind === 'batch') return buildBatchCard(item);
             var row = document.createElement('div');
             var now = Date.now();
 
@@ -458,7 +543,7 @@
 
             finished.forEach(function(e) { e.sortAt = e.uploadedAt; });
 
-            var all = finished.concat(unfinished).concat(remoteUnfinished).sort(function(a, b) { return b.sortAt - a.sortAt; });
+            var all = groupBatches(finished).concat(unfinished).concat(remoteUnfinished).sort(function(a, b) { return b.sortAt - a.sortAt; });
 
             listEl.innerHTML = '';
 

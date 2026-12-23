@@ -1,0 +1,38 @@
+# Starts TVFS exactly as the README says and checks login, upload and download.
+name: Test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Settings
+        run: |
+          cp .env.example .env
+          docker compose build
+          entry=$(docker compose run --rm --no-deps -T backend -e '
+            const { hashPassword } = require("/app/userIdentity");
+            const user = require("crypto").createHash("sha256").update("ci-user").digest("hex");
+            console.log(`Ci:${user}:${hashPassword("ci-password-123")}`);' | tail -1)
+          sed -i "s#^TVFS_PUBLIC_URL=.*#TVFS_PUBLIC_URL=http://localhost:8080#; s#^TIER3_USERS=.*#TIER3_USERS='$entry'#" .env
+      - name: Start
+        run: |
+          docker compose up -d
+          for i in $(seq 1 30); do curl -fs http://localhost:8080/api/instance && exit 0; sleep 2; done
+          exit 1
+      - name: Upload and download
+        run: |
+          curl -fs http://localhost:8080/upload -o page.html && grep -q upload-page page.html
+          curl -fs -c jar -H 'Content-Type: application/json' -d '{"username":"ci-user","password":"ci-password-123"}' http://localhost:8080/api/auth
+          head -c 300000 /dev/urandom > sample.bin
+          curl -fs -b jar -F file=@sample.bin http://localhost:8080/api/upload | tee answer.json
+          link=$(grep -oE 'http://localhost:8080/files/download/[^"]+' answer.json | head -1)
+          curl -fs "$link" -o back.bin && cmp sample.bin back.bin
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 80

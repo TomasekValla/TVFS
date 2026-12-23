@@ -1,0 +1,33 @@
+# TVFS: the backend (Node) and nginx (pages, stored files, proxy to the API). All settings are in .env.
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # where the backend keeps everything, inside the ./data folder next to this file
+      TVFS_DATA_DIR: /data/state
+      CLEANUP_FILES_WEB_DIR: /data/web
+      PROTECTED_STORAGE_DIR: /data/protected
+      TVFS_SESSIONS_DIR: /data/state/sessions
+      TVFS_CHUNKS_DIR: /data/chunks
+    volumes:
+      - ./data:/data
+    networks: [tvfs]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [backend]
+    env_file: .env
+    entrypoint: ["sh", "/tvfs/40-tvfs.sh"]
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./data/web/files:/usr/share/nginx/html/files:ro
+      - ./nginx:/tvfs:ro
+    ports:
+      - "${TVFS_BIND:-0.0.0.0}:${TVFS_HTTP_PORT:-8080}:80"
+    networks: [tvfs]
+
+networks:
+  tvfs: {}

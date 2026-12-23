@@ -10,15 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Settings
         run: |
           cp .env.example .env
           docker compose build
-          entry=$(docker compose run --rm --no-deps -T backend -e '
-            const { hashPassword } = require("/app/userIdentity");
-            const user = require("crypto").createHash("sha256").update("ci-user").digest("hex");
-            console.log(`Ci:${user}:${hashPassword("ci-password-123")}`);' | tail -1)
+          # the command from the README; the pauses stand in for someone typing
+          (sleep 8; echo ci-user; sleep 2; echo ci-password-123; sleep 2; echo ci-password-123) |
+            docker compose run --rm --no-deps -T backend node scripts/add-user.js Ci 3 > account.txt
+          entry=$(grep '^Ci:' account.txt)
           sed -i "s#^TVFS_PUBLIC_URL=.*#TVFS_PUBLIC_URL=http://localhost:8080#; s#^TIER3_USERS=.*#TIER3_USERS='$entry'#" .env
       - name: Start
         run: |

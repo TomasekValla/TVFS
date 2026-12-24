@@ -22,6 +22,7 @@ one part without loading the whole page. The HTML markup stays in `upload.html`.
 | `12-sharing.js` | "Who can open" and the TVFS Users Only upload |
 | `13-arrange.js` | Settings > Layout > Arrange cards: the editor (drag any card into any column, arrows, the phone feed's add / remove); the arrangement itself is in `02-views.js` |
 | `background.js` | the animated background canvas |
+| `christmas.js`, `christmas.css` | the Christmas theme with snow, on by itself from 24 to 26 December |
 
 ## Rules
 

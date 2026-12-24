@@ -44,12 +44,33 @@
             { r: 0.90, g: 0.70, b: 1.00, baseR: 0.55, baseOpacity: 0.40 },
         ];
 
+        // Christmas (christmas.js): red and violet, each colour on its own side of the page (at: start position)
+        var XMAS_BG = [
+            { r: 0.62, g: 0.02, b: 0.07, baseR: 0.62, baseOpacity: 0.80, at: [0.00, 0.10] },
+            { r: 0.27, g: 0.09, b: 0.70, baseR: 0.64, baseOpacity: 0.80, at: [1.00, 0.75] },
+            { r: 0.46, g: 0.01, b: 0.07, baseR: 0.50, baseOpacity: 0.62, at: [0.45, 1.00] },
+            { r: 0.17, g: 0.05, b: 0.46, baseR: 0.50, baseOpacity: 0.66, at: [0.55, 0.05] },
+        ];
+        var XMAS_MID = [
+            { r: 0.86, g: 0.06, b: 0.13, baseR: 0.32, baseOpacity: 0.60, at: [0.12, 0.45] },
+            { r: 0.45, g: 0.20, b: 0.98, baseR: 0.32, baseOpacity: 0.56, at: [0.88, 0.30] },
+            { r: 0.80, g: 0.04, b: 0.11, baseR: 0.24, baseOpacity: 0.46, at: [0.62, 0.90] },
+            { r: 0.36, g: 0.16, b: 0.86, baseR: 0.26, baseOpacity: 0.46, at: [0.35, 0.60] },
+        ];
+        var XMAS_LIGHT = [
+            { r: 1.00, g: 0.62, b: 0.66, baseR: 0.70, baseOpacity: 0.55 },
+            { r: 0.76, g: 0.61, b: 1.00, baseR: 0.65, baseOpacity: 0.50 },
+            { r: 1.00, g: 0.72, b: 0.76, baseR: 0.60, baseOpacity: 0.45 },
+            { r: 0.86, g: 0.70, b: 1.00, baseR: 0.55, baseOpacity: 0.40 },
+        ];
+        function xmas() { return document.documentElement.classList.contains('xmas'); }
+
         function makeOrb(def, speedScale) {
             speedScale = speedScale || 1;
             return {
                 def: def,
-                x: rand(0.05, 0.95),
-                y: rand(0.05, 0.95),
+                x: def.at ? def.at[0] + rand(-0.08, 0.08) : rand(0.05, 0.95),
+                y: def.at ? def.at[1] + rand(-0.08, 0.08) : rand(0.05, 0.95),
                 driftAmpX: rand(0.08, 0.20),
                 driftAmpY: rand(0.08, 0.20),
                 driftSpeedX: rand(0.00010, 0.00030) * speedScale,
@@ -69,8 +90,8 @@
 
         function initOrbs() {
             isLight = document.body.classList.contains('light-mode');
-            bgOrbs   = (isLight ? LIGHT_BG  : DARK_BG ).map(function(d){ return makeOrb(d, 0.8); });
-            midOrbs  = (isLight ? []         : DARK_MID).map(function(d){ return makeOrb(d, 1.3); });
+            bgOrbs   = (isLight ? (xmas() ? XMAS_LIGHT : LIGHT_BG) : (xmas() ? XMAS_BG : DARK_BG)).map(function(d){ return makeOrb(d, 0.8); });
+            midOrbs  = (isLight ? [] : (xmas() ? XMAS_MID : DARK_MID)).map(function(d){ return makeOrb(d, 1.3); });
             spotOrbs = (isLight ? []         : DARK_SPOTS).map(function(d){ return makeOrb(d, 1.0); });
         }
 
@@ -90,6 +111,7 @@
         resize();
         initOrbs();
         window.addEventListener('resize', onResize);
+        window.addEventListener('tvfs-christmas', function(){ initOrbs(); redrawIfStill(); });
 
         var themeToggle = document.getElementById('themeToggle');
         if (themeToggle) themeToggle.addEventListener('click', function(){ setTimeout(function(){ initOrbs(); redrawIfStill(); }, 50); });
@@ -200,20 +222,20 @@
 
             if (!isLight) {
                 // Very dark base — almost black, tiny bit of blue-green tint
-                ctx.fillStyle = '#010605';
+                ctx.fillStyle = xmas() ? '#060104' : '#010605';
                 ctx.fillRect(0, 0, W, H);
 
                 // Layer 1: big bg orbs with screen — saturate the whole canvas
-                for (var i = 0; i < bgOrbs.length; i++) drawOrb(bgOrbs[i], diag, W, H, 'screen');
+                for (var i = 0; i < bgOrbs.length; i++) drawOrb(bgOrbs[i], diag, W, H, xmas() ? 'source-over' : 'screen');
 
                 // Layer 2: mid orbs, brighter pops of color
-                for (var j = 0; j < midOrbs.length; j++) drawOrb(midOrbs[j], diag, W, H, 'screen');
+                for (var j = 0; j < midOrbs.length; j++) drawOrb(midOrbs[j], diag, W, H, xmas() ? 'source-over' : 'screen');
 
                 // Layer 3: dark spot orbs — multiply to punch dark holes
                 for (var k = 0; k < spotOrbs.length; k++) drawOrb(spotOrbs[k], diag, W, H, 'multiply');
 
             } else {
-                ctx.fillStyle = '#e8f7f4';
+                ctx.fillStyle = xmas() ? '#fbeef2' : '#e8f7f4';
                 ctx.fillRect(0, 0, W, H);
                 for (var i = 0; i < bgOrbs.length; i++) drawOrb(bgOrbs[i], diag, W, H, 'multiply');
             }

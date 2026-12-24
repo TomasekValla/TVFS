@@ -1,0 +1,25 @@
+/* Christmas theme (24 to 26 December, see christmas.js): red and violet instead of teal and violet.
+   Errors turn orange so they still stand out. */
+html.xmas:root {
+    --bg-gradient:
+        radial-gradient(ellipse 75% 55% at 12% -8%, #8a0f24 0%, transparent 58%),
+        radial-gradient(ellipse 65% 55% at 108% 12%, #6b2bdb 0%, transparent 55%),
+        linear-gradient(165deg, #23040b 0%, #07030a 42%, #14082e 72%, #1d0a40 100%);
+    --accent-secondary: #ff8096;
+    --accent-secondary-rgb: 255, 86, 112;
+    --accent-gradient: linear-gradient(135deg, #e3203f 0%, #8455ff 100%);
+    --focus-ring: #ff8096;
+    --status-bad: #ffa14a;
+}
+html.xmas .light-mode {
+    --accent-secondary: #c4183a;
+    --accent-secondary-rgb: 196, 24, 58;
+    --status-bad: #b85a00;
+}
+html.xmas .brand-logo { background-image: linear-gradient(135deg, #ff3b57 0%, #9a70ff 100%); }
+
+.xmas-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.xmas-back { z-index: -1; }
+.xmas-front { z-index: 11; }
+.xmas-piles { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.xmas-piles canvas { position: absolute; }

@@ -4,13 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#03070a" id="themeColorMeta">
-    <script>(function(){var c=['#0a8a78','#0d6e62','#00a886','#0aa885','#11998e','#6b2bdb','#3d1690','#7c4dff','#8455ff','#5b21b6'];document.querySelector('#themeColorMeta').setAttribute('content',c[Math.floor(Math.random()*c.length)]);})();</script>
+    <script>function TVFS_isChristmas(){var d=new Date();return d.getMonth()===11&&d.getDate()>=24&&d.getDate()<=26}if(TVFS_isChristmas())document.documentElement.classList.add('xmas')</script>
+    <script>(function(){var c=TVFS_isChristmas()?['#8a0f24','#6b0d1e','#6b2bdb','#5b21b6']:['#0a8a78','#0d6e62','#00a886','#0aa885','#11998e','#6b2bdb','#3d1690','#7c4dff','#8455ff','#5b21b6'];document.querySelector('#themeColorMeta').setAttribute('content',c[Math.floor(Math.random()*c.length)]);})();</script>
     <meta name="color-scheme" content="dark light">
     <title>TomasekValla Filestream System</title>
     <script src="/api/instance.js"></script>
     <link rel="icon" type="image/x-icon" href="/icon.png">
     <link rel="manifest" href="/manifest.json?v=0b26918f8c">
-    <link rel="stylesheet" href="/upload-page/upload.css?v=b523a20572">
+    <link rel="stylesheet" href="/upload-page/upload.css?v=294262dc36">
+    <link rel="stylesheet" href="/upload-page/christmas.css?v=5808f92346">
 </head>
 <body>
 
@@ -686,6 +688,7 @@
     <script src="/upload-page/13-arrange.js?v=ad8991eacd"></script>
 
 
-    <script src="/upload-page/background.js?v=71abb656a1"></script>
+    <script src="/upload-page/background.js?v=a36e55f5af"></script>
+    <script src="/upload-page/christmas.js?v=431de96169"></script>
 </body>
 </html>

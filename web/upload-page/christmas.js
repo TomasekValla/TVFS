@@ -1,6 +1,6 @@
 // TVFS upload page - Christmas theme: red and violet (christmas.css, background.js) and snow in three depths that
-// settles on the cards. On by itself from 24 December 00:00 to 26 December 23:59 in the time of this device
-// (TVFS_isChristmas in upload.html).
+// settles on the cards. On by itself from 24 December 00:00 to 1 January 23:59 in the time of this device; on 1 January
+// the wordmark is the new year (TVFS_isChristmas and TVFS_wordmark in upload.html).
 (function() {
     var OUTER = '.glass-card';
     var INNER = '.brand-card, .status-item, .mode-toggle, .upload-area, .recent-list > .recent-item, .recent-batch > .recent-item, .setting-card, .info-card';
@@ -200,6 +200,8 @@
         var now = new Date(), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
         timer = setTimeout(check, Math.min(midnight - now + 50, 60000));
         set(TVFS_isChristmas());
+        var logo = document.querySelector('.brand-logo'), word = TVFS_wordmark();
+        if (logo.textContent !== word) logo.textContent = word;
     }
 
     addEventListener('resize', resize);

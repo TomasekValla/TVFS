@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#03070a" id="themeColorMeta">
-    <script>function TVFS_isChristmas(){var d=new Date();return d.getMonth()===11&&d.getDate()>=24&&d.getDate()<=26}if(TVFS_isChristmas())document.documentElement.classList.add('xmas')</script>
+    <script>function TVFS_isNewYear(){var d=new Date();return d.getMonth()===0&&d.getDate()===1}function TVFS_isChristmas(){var d=new Date();return d.getMonth()===11&&d.getDate()>=24||TVFS_isNewYear()}function TVFS_wordmark(){return TVFS_isNewYear()?String(new Date().getFullYear()):'TVFS'}if(TVFS_isChristmas())document.documentElement.classList.add('xmas')</script>
     <script>(function(){var c=TVFS_isChristmas()?['#8a0f24','#6b0d1e','#6b2bdb','#5b21b6']:['#0a8a78','#0d6e62','#00a886','#0aa885','#11998e','#6b2bdb','#3d1690','#7c4dff','#8455ff','#5b21b6'];document.querySelector('#themeColorMeta').setAttribute('content',c[Math.floor(Math.random()*c.length)]);})();</script>
     <meta name="color-scheme" content="dark light">
     <title>TomasekValla Filestream System</title>
@@ -12,7 +12,7 @@
     <link rel="icon" type="image/x-icon" href="/icon.png">
     <link rel="manifest" href="/manifest.json?v=0b26918f8c">
     <link rel="stylesheet" href="/upload-page/upload.css?v=294262dc36">
-    <link rel="stylesheet" href="/upload-page/christmas.css?v=5808f92346">
+    <link rel="stylesheet" href="/upload-page/christmas.css?v=1ce7ce7efb">
 </head>
 <body>
 
@@ -33,6 +33,7 @@
             <div class="brand-card">
                 <div class="brand-block">
                     <h1 class="brand-logo">TVFS</h1>
+                    <script>document.querySelector('.brand-logo').textContent=TVFS_wordmark()</script>
                     <div class="brand-subtitle-wrap" id="brandSubtitleWrap">
                         <span class="brand-subtitle" id="brandSubtitle" data-tvfs="name">TomasekValla Filestream System</span>
                         <div class="brand-marquee" id="brandMarquee" aria-hidden="true">
@@ -689,6 +690,6 @@
 
 
     <script src="/upload-page/background.js?v=a36e55f5af"></script>
-    <script src="/upload-page/christmas.js?v=431de96169"></script>
+    <script src="/upload-page/christmas.js?v=8a5f8de0ef"></script>
 </body>
 </html>

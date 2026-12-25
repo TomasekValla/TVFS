@@ -1,4 +1,4 @@
-/* Christmas theme (24 to 26 December, see christmas.js): red and violet instead of teal and violet.
+/* Christmas theme (24 December to 1 January, see christmas.js): red and violet instead of teal and violet.
    Errors turn orange so they still stand out. */
 html.xmas:root {
     --bg-gradient:
